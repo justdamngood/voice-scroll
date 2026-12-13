@@ -1,0 +1,79 @@
+# Voice Scroll for Guitar Tabs — project context (handoff after v0.5.1)
+
+## What it is
+A personal Chrome extension (Manifest V3) by Andrii, working name "UG Smart Scroll", public name **"Voice Scroll for Guitar Tabs"**.
+It listens to you sing (Chrome Web Speech API) and scrolls an Ultimate Guitar chords page (`https://tabs.ultimate-guitar.com/*`)
+so the line you're singing stays in view, hands-free while playing guitar.
+
+**Release plan (stated by Andrii):** publish on the Chrome Web Store, first unlisted, and share the link on Reddit for feedback. Then go public. The privacy page will be on GitHub Pages.
+
+## Files (v0.5.1)
+- `voice-scroll-0.5.1/manifest.json`: MV3. One content script, no permissions, matches `https://tabs.ultimate-guitar.com/*`, `run_at: document_idle`.
+- `voice-scroll-0.5.1/content.js`: the whole extension (~1,400 lines, one IIFE).
+- `voice-scroll-0.5.1/icons/icon-{16,32,48,128}.png`
+- `voice-scroll-0.5.1.zip`: the same files, ready for Chrome Web Store upload.
+- `tests/rep_test.js`, `tests/rep_test2.js`: Node repro scripts for the open repeated-line bug (see below).
+  Run: `node tests/rep_test2.js ./voice-scroll-0.5.1/content.js`
+
+On Andrii's Mac the working copy is at `~/Downloads/voice-scroll-0.5.0/voice-scroll-0.5.1/`, with the zip next to it. 0.5.0 is the parent folder.
+
+## Architecture of content.js
+1. **Pure text logic (no DOM)**, also runs in Node: when `window` is undefined it exports
+   `normalize, parseLabel, isLyricLine, buildSong, scoreLine, alignScores, buildStream, Tracker, CFG`.
+   - `buildSong(lines)`: finds lyric lines (skips chord lines and tab lines) and section labels like `[Chorus]` or `Chorus x2`.
+     A bare label points back to the earlier section with the same name. Output: `lyrics[]` plus `order[]`, the sung order with repeats expanded.
+   - `alignScores`: local alignment of the last heard words against the song as one stream of words. Gives a score for each position.
+   - `Tracker.onWords(words, now)`: moves forward only, in small steps. Big jumps need a strong match confirmed twice. A wrong big jump can be undone for 8 s.
+     It also tracks the singer's pace (`secPerLine`), gives a soft "probably here" guess (dashed box), and has a "lost" mode that searches the whole song.
+     Threshold = the "Match confidence" slider.
+2. **Page side**
+   - Line index: text-node offsets for each line of the largest `<pre>`. UG's DOM is never modified.
+   - Yellow highlight and dashed guess markers.
+   - Gliding scroll: 1 line ≈ 1.8 s, faster for bigger jumps (max 7.5×, at least 450 ms).
+   - Speech: `continuous` plus interim results. It restarts in the breath after every 4th line, has a 12 s watchdog, retries with growing delays,
+     and carries the last 8 words across restarts. The mic goes off when the tab is hidden and comes back if it was listening.
+   - Shortcut: Alt+S. Clicking a lyric line re-syncs to it. ↺ goes back to the song start.
+   - Settings are saved in localStorage: `ugvf-lang`, `ugvf-thr`, `ugvf-top` (space above the current line, in %), `ugvf-open`.
+3. **UI**
+   - A shadow-DOM panel (the "tray" or "widget") sits under UG's toolbar. If no toolbar is found it's a floating panel.
+   - The panel holds: the Start/Stop button, status, "Line X of N", ↺, Sing-in language, the Match confidence slider, the Space-above-line slider, and info tooltips.
+   - In every copy of UG's toolbar, UG's Autoscroll and Speed are hidden and replaced by:
+     - **"Smart scroll"** (yellow pill, clone of UG's Autoscroll, play icon; becomes a square while listening): click starts/stops right away.
+     - **Round yellow cog** (36 px, UG's Settings nut icon): opens/closes the panel, turns 90° when open.
+   - UG has two toolbars: the normal one, and a **pinned copy that UG mounts when you scroll down** (inside a sticky container at `top: 51px`, below UG's sticky sale banner, 0–51 px).
+     The panel moves to whichever toolbar is showing. In the pinned toolbar it starts closed (`pinOpen`).
+
+## UG page facts (measured live on 12 Dec 2026)
+- Autoscroll button: `<button>` holding an svg and `<span>Autoscroll</span>`. Its label reads **"Pause"** while UG's own autoscroll runs.
+  The next element is the Speed `role=spinbutton` (`aria-valuemin=0.1`, `aria-valuemax=1.5`).
+- Button height is 36 px, yellow `rgb(255,215,6)`, pill radius. The toolbar group has `gap: 8px`.
+- CSS class names are hashed and change. Detection uses text plus structure, not classes.
+- The variable `--ug-tab-sticky-controls-height` (65 px) is set on the wrapper of the sticky holder. Covered top area when scrolled = sticky `top` (51) + 65 = **116 px**.
+- While you scroll, the page changes about every 124 ms (median), because of ads and the countdown banner.
+
+## Changes in 0.5.1 (all done)
+1. **Pinned toolbar showed UG's Autoscroll instead of Smart scroll.** Cause: the 150 ms *debounced* observer never fired during scrolling, because the page changes faster than that, so only the 2 s timer fixed it.
+   Fix: the MutationObserver swaps the button in immediately (before paint) when a toolbar copy appears or disappears. Other checks are *throttled* (at least once every 150 ms, can't be postponed).
+   Detection is also more robust: "Pause" label, other languages, icon button next to Speed. Verified: 0 of 150 frames showed UG's button.
+2. Widget button text "Scroll" → **"Start"**. Square Stop unchanged. Help text and messages updated.
+3. **Two yellow toolbar buttons**: Smart scroll (play icon, starts at once) plus a round yellow cog (opens/closes the widget).
+4. **First scroll overshot** (the line ended up almost hidden at the top). Causes:
+   (a) when the open panel moved from the normal toolbar into the pinned one mid-glide, the page jumped up by the panel's height (measured 90 px). Fix: the panel's old spot keeps its height until it returns.
+   (b) the offset ignored UG's 51 px sticky banner. `stickyOffset()` now uses the pinned bar's bottom, predicted from UG's CSS before the bar appears.
+   (c) after every glide, if the line didn't land where intended, a short 350 ms correction runs.
+
+Testing note: the 0.5.1 pieces were tested on a live UG page in a browser harness plus Node. The full extension had not yet been run in Andrii's Chrome when this summary was written.
+
+## OPEN BUG (found after 0.5.1, not fixed)
+**When the next line is exactly the same as the current one, the highlight doesn't move. It only moves once a different line comes.**
+- Reproduced in Node (`tests/rep_test2.js`): with three identical 7-word lines, copy 1 → 2 moves, but **copy 3 never registers**. It stays on copy 2 and then jumps 4 → 6 at the next different line.
+  With very short repeats (3 words) it worked, because the 7-word window still reached a different line.
+- Cause (from the code, consistent with the repro): `CFG.heardWindow = 7` words. Once those 7 words contain only the repeated text, `alignScores` gives the current position and the next one **exactly the same score**.
+  The candidate loop picks the best with a strict `>`, starting from `cur`, so the tie always stays on `cur`.
+- Suggested fix (not implemented): count how many new words have been heard since the last move. If the line at `cur + 1` has the same words as `cur`, and roughly a full line's worth of words (e.g. ≥ 70–80% of its word count) has been heard since the move, move to `cur + 1`, using the singer's pace (`secPerLine`) as a sanity check.
+  Alternative: break ties toward `cur + 1` once the current line's word count has been "used up". Use the Node repro to check the fix, and that ordinary lines don't step too early.
+
+## Working style notes for the next model
+- Andrii is a product manager (ex-engineer). He wants honest answers: say clearly what isn't known, and keep facts apart from guesses.
+- He batches fixes into numbered versions (0.5.0 → 0.5.1 → next 0.5.2) and wants an unpacked folder plus a store zip for each one.
+- Keep UG's DOM untouched apart from the toolbar button swap. Don't rely on UG's hashed class names.
