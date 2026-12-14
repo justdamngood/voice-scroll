@@ -14,7 +14,7 @@ let fails=0; const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c)fails++;
  const vis=el=>el&&el.style.display!=='none';
  ok(!!d.querySelector('[data-ugvf=smart]')&&!d.querySelector('[data-ugvf=float]'),'toolbar mounted, no floating panel');
  ok(!vis(d.getElementById('play')),'Play hidden in Voice scroll mode');
- ok(vis(d.querySelector('[data-ugvf=smart]'))&&vis(d.querySelector('[data-ugvf=cog]')),'Smart scroll + cog shown');
+ ok(vis(d.querySelector('[data-ugvf=smart]'))&&vis(d.querySelector('[data-ugvf=cog]')),'Voice scroll button + cog shown');
  ok(d.querySelector('[data-ugvf=modelabel]').textContent==='Scroll type'&&vis(d.querySelector('[data-ugvf=modelabel]')),'mode button reads "Scroll type"');
  ok(!vis(d.querySelector('#mode span')),'native "Original" label hidden');
  // open menu
@@ -38,7 +38,7 @@ let fails=0; const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c)fails++;
   const dB=new JSDOM(`<body>${barB}${pre}</body>`,{runScripts:'outside-only',pretendToBeVisual:true,url:'https://tabs.ultimate-guitar.com/tab/x'});
   const wB=dB.window,e=wB.document; wB.eval(src); await wait(700);
   const v2=el=>el&&el.style.display!=='none';
-  ok(!!e.querySelectorAll('[data-ugvf=smart]').length===true&&e.querySelectorAll('[data-ugvf=smart]').length===1&&!e.querySelector('[data-ugvf=float]'),'My tempo layout: exactly one Smart scroll, toolbar mounted');
+  ok(!!e.querySelectorAll('[data-ugvf=smart]').length===true&&e.querySelectorAll('[data-ugvf=smart]').length===1&&!e.querySelector('[data-ugvf=float]'),'My tempo layout: exactly one Voice scroll button, toolbar mounted');
   ok(!v2(e.getElementById('auto'))&&!v2(e.getElementById('slider'))&&!v2(e.getElementById('stepper')),'My tempo layout + Voice scroll: Autoscroll and speed controls hidden');
   ok(v2(e.getElementById('modeB'))&&!/Scroll type/.test(e.getElementById('modeB').textContent)&&/Scroll type/.test(e.getElementById('modeB').nextElementSibling.textContent)&&v2(e.getElementById('modeB').nextElementSibling),'mode icon button kept as is; "Scroll type" label next to it, outside the grey circle');
   e.body.insertAdjacentHTML('beforeend',menu); await wait(50);
@@ -71,17 +71,29 @@ let fails=0; const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c)fails++;
     toTempo(); await wait(400);
     ok(visSmart()===1&&!vis3(q.getElementById('play'))&&!vis3(q.getElementById('stepper')),`switch ${i+1}a: UG re-rendered to My tempo layout while Voice scroll on -> ours shown, Autoscroll/speed hidden`);
     toOriginal(); await wait(400);
-    ok(visSmart()===1&&!vis3(q.getElementById('play')),`switch ${i+1}b: back to Original layout -> one Smart scroll, Play hidden`);
+    ok(visSmart()===1&&!vis3(q.getElementById('play')),`switch ${i+1}b: back to Original layout -> one Voice scroll button, Play hidden`);
   }
   // Voice scroll off (UG's own mode chosen) in the My tempo layout: nothing of ours visible, UG's controls all visible
   toTempo(); await wait(300);
   q.body.insertAdjacentHTML('beforeend',menu); await wait(50);
   q.querySelectorAll('[role=option]')[0].dispatchEvent(new wR.MouseEvent('click',{bubbles:true})); await wait(100);
-  ok(visSmart()===0&&vis3(q.getElementById('play'))&&vis3(q.getElementById('stepper')),'Voice scroll off: no Smart scroll, UG Autoscroll and speed visible');
+  ok(visSmart()===0&&vis3(q.getElementById('play'))&&vis3(q.getElementById('stepper')),'Voice scroll off: no Voice scroll button, UG Autoscroll and speed visible');
   const rowsSel=[...q.querySelectorAll('[role=option]')].map(o=>o.getAttribute('aria-selected')).join(',');
   ok(rowsSel==='false,false,false'||rowsSel.indexOf('true')>=0,'UG rows keep their own selection after leaving Voice scroll');
   // The label for the icon-only (My tempo) button sits outside the button
   wR.close();
+ }
+
+ // ---- UG selects on the press and removes its menu: the release never reaches the menu ----
+ {
+  const dP=new JSDOM(`<body>${bar}${pre}</body>`,{runScripts:'outside-only',pretendToBeVisual:true,url:'https://tabs.ultimate-guitar.com/tab/x'});
+  const wP=dP.window,pq=dP.window.document; wP.eval(src); await wait(700);
+  pq.body.insertAdjacentHTML('beforeend',menu); await wait(50);
+  const o=pq.querySelectorAll('[role=option]')[0];
+  o.dispatchEvent(new wP.MouseEvent('pointerdown',{bubbles:true})); pq.getElementById('portal').remove();   // only the press arrives
+  await wait(100);
+  ok(pq.getElementById('play').style.display!=='none'&&[...pq.querySelectorAll('[data-ugvf=smart]')].every(x=>x.style.display==='none'),'first press on a UG option switches Voice scroll off (no second attempt needed)');
+  wP.close();
  }
  // fallback: toolbar layout we don't know -> floating panel
  const d2=new JSDOM(`<body><div><button>Something</button></div>${pre}</body>`,{runScripts:'outside-only',pretendToBeVisual:true,url:'https://tabs.ultimate-guitar.com/tab/x'});

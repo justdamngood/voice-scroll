@@ -14,7 +14,7 @@ Voice Scroll is a free Chrome extension (Manifest V3) that listens to you sing, 
 - **Moves forward in small, safe steps**: big jumps need a strong match confirmed twice, and a wrong jump can be undone for 8 seconds. A "lost" mode searches the whole song if it loses your place.
 - **Visual feedback**: the current line is highlighted in yellow, and a dashed box shows its "probably here" guess.
 - **Smooth gliding scroll**: about 1.8 s per line, faster for bigger jumps.
-- **Sits in UG's toolbar as a scroll mode**: UG's mode menu (the button that reads "Original") gets a new option, **Voice scroll** (second in the list, above "Original song"), selected by default on every page. While it is selected you get a yellow **Smart scroll** button (starts and stops listening) and a round yellow cog (opens the settings panel), UG's Play and speed controls are hidden, and UG's menu button reads "Scroll type". Pick My tempo or Original song and UG's toolbar is back to normal. It also works in the toolbar UG pins when you scroll down. If UG changes the page so the extension can't fit into the toolbar, it shows a separate floating panel instead.
+- **Sits in UG's toolbar as a scroll mode**: UG's mode menu (the button that reads "Original") gets a new option, **Voice scroll** (second in the list, above "Original song"), selected by default on every page. While it is selected you get a yellow **Voice scroll** button (starts and stops listening) and a round yellow cog (opens the settings panel), UG's Play and speed controls are hidden, and UG's menu button reads "Scroll type". Pick My tempo or Original song and UG's toolbar is back to normal. It also works in the toolbar UG pins when you scroll down. If UG changes the page so the extension can't fit into the toolbar, it shows a separate floating panel instead.
 - **Settings**: sing-in language, match confidence, and space above the current line.
 - **Controls**: **Alt+S** to start or stop. Click any lyric line to re-sync to it. **↺** returns to the song start.
 - **Keeps the mic reliable**: it restarts speech recognition between lines, has a watchdog and retries, and turns the mic off when the tab is hidden.
@@ -47,7 +47,7 @@ Browser: Chrome, or another Chromium browser that provides the Web Speech API. *
 ## Usage
 
 1. Open a chords page on `tabs.ultimate-guitar.com`.
-2. Make sure **Voice scroll** is selected in UG's mode menu (it is by default), then click the yellow **Smart scroll** button in the toolbar, or press **Alt+S**.
+2. Make sure **Voice scroll** is selected in UG's mode menu (it is by default), then click the yellow **Voice scroll** button in the toolbar, or press **Alt+S**.
 3. Allow microphone access when Chrome asks.
 4. Start singing. The page scrolls to keep your line in view.
 5. Click the **cog** to open the panel. There you can set the singing language, match confidence, and how much space to leave above the current line.

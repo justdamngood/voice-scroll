@@ -38,7 +38,7 @@ On Andrii's Mac the working copy is at `~/Downloads/voice-scroll-0.5.0/voice-scr
    - A shadow-DOM panel (the "tray" or "widget") sits under UG's toolbar. If no toolbar is found it's a floating panel.
    - The panel holds: the Start/Stop button, status, "Line X of N", ↺, Sing-in language, the Match confidence slider, the Space-above-line slider, and info tooltips.
    - In every copy of UG's toolbar, UG's Autoscroll and Speed are hidden and replaced by:
-     - **"Smart scroll"** (yellow pill, clone of UG's Autoscroll, play icon; becomes a square while listening): click starts/stops right away.
+     - **"Voice scroll" (called "Voice scroll" until 0.5.2)** (yellow pill, clone of UG's Autoscroll, play icon; becomes a square while listening): click starts/stops right away.
      - **Round yellow cog** (36 px, UG's Settings nut icon): opens/closes the panel, turns 90° when open.
    - UG has two toolbars: the normal one, and a **pinned copy that UG mounts when you scroll down** (inside a sticky container at `top: 51px`, below UG's sticky sale banner, 0–51 px).
      The panel moves to whichever toolbar is showing. In the pinned toolbar it starts closed (`pinOpen`).
@@ -52,11 +52,11 @@ On Andrii's Mac the working copy is at `~/Downloads/voice-scroll-0.5.0/voice-scr
 - While you scroll, the page changes about every 124 ms (median), because of ads and the countdown banner.
 
 ## Changes in 0.5.1 (all done)
-1. **Pinned toolbar showed UG's Autoscroll instead of Smart scroll.** Cause: the 150 ms *debounced* observer never fired during scrolling, because the page changes faster than that, so only the 2 s timer fixed it.
+1. **Pinned toolbar showed UG's Autoscroll instead of Voice scroll.** Cause: the 150 ms *debounced* observer never fired during scrolling, because the page changes faster than that, so only the 2 s timer fixed it.
    Fix: the MutationObserver swaps the button in immediately (before paint) when a toolbar copy appears or disappears. Other checks are *throttled* (at least once every 150 ms, can't be postponed).
    Detection is also more robust: "Pause" label, other languages, icon button next to Speed. Verified: 0 of 150 frames showed UG's button.
 2. Widget button text "Scroll" → **"Start"**. Square Stop unchanged. Help text and messages updated.
-3. **Two yellow toolbar buttons**: Smart scroll (play icon, starts at once) plus a round yellow cog (opens/closes the widget).
+3. **Two yellow toolbar buttons**: Voice scroll (play icon, starts at once) plus a round yellow cog (opens/closes the widget).
 4. **First scroll overshot** (the line ended up almost hidden at the top). Causes:
    (a) when the open panel moved from the normal toolbar into the pinned one mid-glide, the page jumped up by the panel's height (measured 90 px). Fix: the panel's old spot keeps its height until it returns.
    (b) the offset ignored UG's 51 px sticky banner. `stickyOffset()` now uses the pinned bar's bottom, predicted from UG's CSS before the bar appears.
@@ -67,11 +67,11 @@ Testing note: the 0.5.1 pieces were tested on a live UG page in a browser harnes
 ## Changes in 0.5.2
 Issues: #1 (floating panel), #2 (repeated lines), #3 (Voice scroll mode).
 1. **UG's toolbar changed** (measured live 14 Dec 2026): no "Autoscroll"/Speed any more. It now has a yellow Play button ("Pause" while running) plus a mode button ("Original"/"My tempo") that opens a `role=listbox` menu portal. 0.5.1 found nothing and fell back to the floating panel.
-2. **"Voice scroll" mode**: a row in that menu, second (above "Original song" and its "Request this song" button) (subtitle "Page scrolls automatically as you sing"), selected by default on every page load. While selected: UG's Play + speed hidden, our Smart scroll + cog shown, UG's mode button reads "Scroll type". Picking UG's own modes hides ours and restores UG's toolbar. The floating panel is still the fallback when no toolbar fits. The menu row is cloned from UG's first row ("My tempo", never disabled; UG greys out/`aria-disabled` "Original song" on songs without an original), selection look comes from `aria-selected`, and the row is re-added whenever the menu opens. UG's menu closes on the press itself, so we listen to pointerup/mouseup/click. In My tempo mode UG shows Autoscroll + an icon mode button (aria-label "Change auto-scroll mode") + Speed; we hide Autoscroll and the Speed siblings while Voice scroll is on.
+2. **"Voice scroll" mode**: a row in that menu, second (above "Original song" and its "Request this song" button) (subtitle "Page scrolls automatically as you sing"), selected by default on every page load. While selected: UG's Play + speed hidden, our Voice scroll + cog shown, UG's mode button reads "Scroll type". Picking UG's own modes hides ours and restores UG's toolbar. The floating panel is still the fallback when no toolbar fits. The menu row is cloned from UG's first row ("My tempo", never disabled; UG greys out/`aria-disabled` "Original song" on songs without an original), selection look comes from `aria-selected`, and the row is re-added whenever the menu opens. UG's menu closes on the press itself, so we listen to pointerup/mouseup/click. In My tempo mode UG shows Autoscroll + an icon mode button (aria-label "Change auto-scroll mode") + Speed; we hide Autoscroll and the Speed siblings while Voice scroll is on.
 3. **Identical repeated lines** now advance: after ~85% of a line's words have been heard since the last move, and the next line has the same words, the tracker steps to it (`Tracker.wordsSince`).
 4. Hardening: looser Autoscroll label match (old layout still supported), never use body/html as the toolbar, mounting wrapped in try/catch.
 5. Repo: `docs/` (privacy page for GitHub Pages; Pages publishes from /docs), `.gitignore`, `.DS_Store` untracked, folder `voice-scroll/` (load unpacked) edited in place instead of zips, `tests/toolbar_modes_test.js`.
-Later fixes (issues #4-#6): in the My tempo layout the mode button is only a grey circle with an arrow, so our "Scroll type" label is a sibling after it (not inside); UG rebuilds the toolbar when the mode changes, so every update re-checks each mounted bar (layout kind, mode button) and rebuilds/re-places Smart scroll + cog right after UG's Play/Autoscroll; UG's own check mark is hidden while Voice scroll is on and restored afterwards; if UG leaves its menu open after a pick we close it.
+Later fixes (issues #4-#6): in the My tempo layout the mode button is only a grey circle with an arrow, so our "Scroll type" label is a sibling after it (not inside); UG rebuilds the toolbar when the mode changes, so every update re-checks each mounted bar (layout kind, mode button) and rebuilds/re-places Voice scroll + cog right after UG's Play/Autoscroll; UG's own check mark is hidden while Voice scroll is on and restored afterwards; if UG leaves its menu open after a pick we close it.
 Verified live (14 Dec, Claude in Chrome on Andrii's Chrome): default Voice scroll, menu order/colours, switching to My tempo and back on a normal song and on one without an original. Not tested live: actually singing / scrolling.
 
 ## Working style notes for the next model

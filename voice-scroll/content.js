@@ -810,7 +810,7 @@
   });
 
   // ===========================================================================
-  // Controls: one set, shown in a tray under UG's toolbar ("Smart scroll" replaces
+  // Controls: one set, shown in a tray under UG's toolbar ("Voice scroll" replaces
   // Autoscroll + Speed in every copy of the toolbar, including the pinned one that
   // appears when you scroll down), or, if no toolbar can be found, in a floating panel.
   // ===========================================================================
@@ -828,8 +828,8 @@
   const RESET = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M3.2 8a4.8 4.8 0 1 0 1.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M2.6 2.4v3.4H6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   const TIPS = {
-    help: `<b>Using Smart scroll</b><p>Press <b>Start</b> (or <b>Smart scroll</b> in the toolbar) and start singing — the page follows the line you\u2019re on.</p>
-      <p>The yellow <b>cogwheel</b> next to Smart scroll opens and closes this panel.</p>
+    help: `<b>Using Voice scroll</b><p>Press <b>Start</b> (or <b>Voice scroll</b> in the toolbar) and start singing — the page follows the line you\u2019re on.</p>
+      <p>The yellow <b>cogwheel</b> next to Voice scroll opens and closes this panel.</p>
       <p>Lost you? <b>Click the line</b> you\u2019re on to re-sync. With the panel open you can also click a line before you start, to begin there.</p>
       <p><b>↺</b> takes you back to the start of the song.</p>
       <p><kbd>Alt</kbd> + <kbd>S</kbd> starts and stops listening.</p>`,
@@ -935,13 +935,13 @@
   const root = ctlHost.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>${CSS}</style>
     <div class="float" data-k="float" style="display:none">
-      <div class="fhead"><span>Smart scroll</span><button data-k="fmin" title="Hide / show">${TRI}</button></div>
+      <div class="fhead"><span>Voice scroll</span><button data-k="fmin" title="Hide / show">${TRI}</button></div>
     </div>
     <div class="shell" data-k="shell"><div class="clip"><div class="tray" data-k="tray">
       <div class="head">
         <button class="listen" data-k="btn"></button>
         <div class="st" data-k="st">
-          <div class="r1"><span class="dot"></span><span data-k="status"></span><button class="info" data-tip="help" aria-label="How to use Smart scroll">${INFO}</button></div>
+          <div class="r1"><span class="dot"></span><span data-k="status"></span><button class="info" data-tip="help" aria-label="How to use Voice scroll">${INFO}</button></div>
           <div class="r2"><span class="ln" data-k="ln"></span><button class="rst" data-k="rst" title="Back to the start" aria-label="Back to the start of the song">${RESET}</button></div>
         </div>
       </div>
@@ -1112,7 +1112,7 @@
     return !!el && el.getAttribute('role') === 'spinbutton' && (/speed/i.test(el.textContent) || el.getAttribute('aria-valuemin') === '0.1');
   }
   // UG's newer toolbar: no Autoscroll/Speed. A yellow Play button ("Pause" while it runs) sits next to a mode
-  // button ("Original" / "My tempo") that opens a menu. Play is where our Smart scroll goes.
+  // button ("Original" / "My tempo") that opens a menu. Play is where our Voice scroll goes.
   // UG's mode button: text "Original"/"My tempo" (Play layout) or an icon button labelled "Change auto-scroll mode"
   // (Autoscroll + Speed layout, shown when "My tempo" is the mode).
   const MODE_RE = /^\s*(original|my tempo|scroll type|voice scroll)\s*$/i;
@@ -1186,22 +1186,22 @@
     icon.innerHTML = /<svg[^>]*>([\s\S]*)<\/svg>/.exec(ICON_PLAY)[1];
     let label = [...smart.querySelectorAll('span')].find(s => /autoscroll|pause/i.test(s.textContent))
       || [...smart.querySelectorAll('span')].find(s => s.textContent.trim());
-    if (label) label.textContent = 'Smart scroll';
-    else { [...smart.childNodes].forEach(n => n !== icon && n.remove()); label = document.createElement('span'); label.textContent = 'Smart scroll'; smart.append(label); }
+    if (label) label.textContent = 'Voice scroll';
+    else { [...smart.childNodes].forEach(n => n !== icon && n.remove()); label = document.createElement('span'); label.textContent = 'Voice scroll'; smart.append(label); }
     const dot = document.createElement('span');
     Object.assign(dot.style, { display: 'none', width: '7px', height: '7px', borderRadius: '50%', background: '#e5383b',
       marginLeft: '8px', verticalAlign: 'middle' });
     dot.title = 'Listening';
     label.after(dot);
 
-    // Round yellow cogwheel button, as tall as Smart scroll: opens and closes the panel.
+    // Round yellow cogwheel button, as tall as Voice scroll: opens and closes the panel.
     const cog = auto.cloneNode(true);
     cog.removeAttribute('id');
     cog.removeAttribute('aria-pressed');
     cog.style.display = '';
     cog.setAttribute('data-ugvf', 'cog');
-    cog.setAttribute('aria-label', 'Smart scroll settings');
-    cog.title = 'Smart scroll settings';
+    cog.setAttribute('aria-label', 'Voice scroll settings');
+    cog.title = 'Voice scroll settings';
     cog.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true" style="width:18px;height:18px;transition:transform .35s ease"><path fill-rule="evenodd" clip-rule="evenodd" d="${COG_PATH}" fill="currentColor"/></svg>`;
     const h = auto.getBoundingClientRect().height || 36;
     Object.assign(cog.style, { width: h + 'px', height: h + 'px', minWidth: h + 'px', padding: '0', borderRadius: '50%',
@@ -1216,7 +1216,7 @@
 
   // ---- Voice scroll mode -------------------------------------------------------------------------------
   // UG's mode button ("Original" / "My tempo") opens a menu. We add a third row, "Voice scroll", and select it
-  // by default on every page load. While it is selected: UG's Play and Speed are hidden, our Smart scroll + cog
+  // by default on every page load. While it is selected: UG's Play and Speed are hidden, our Voice scroll + cog
   // show, and UG's mode button reads "Scroll type". In UG's own modes our controls are hidden and UG's toolbar is
   // back to normal. Without a mode button (older UG layout) our controls are always shown.
   let voiceOn = true;
@@ -1239,7 +1239,7 @@
       b.modeLabel.setAttribute('data-ugvf', 'modelabel');
       b.modeLabel.textContent = 'Scroll type';
       Object.assign(b.modeLabel.style, { whiteSpace: 'nowrap', marginLeft: '2px', marginRight: '4px', alignSelf: 'center',
-        fontSize: cs.fontSize, fontWeight: '500', color: cs.color, fontFamily: 'inherit' });
+        fontSize: '15px', lineHeight: '20px', fontWeight: '500', color: cs.color, fontFamily: 'inherit' });   // same as UG's "Original" label
       b.modeBtn.after(b.modeLabel);
     }
   }
@@ -1332,7 +1332,8 @@
         wrapC.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') choose(e); }, true);
         // Picking one of UG's own modes turns Voice scroll off.
         // UG's menu is React-managed and may close on the press itself, before a click arrives, so also listen early.
-        for (const type of ['pointerup', 'mouseup', 'click']) lb.addEventListener(type, e => {
+        // UG selects on the press itself and then removes the menu, so the release may never reach it: react to the press.
+        for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) lb.addEventListener(type, e => {
           const o = e.target.closest && e.target.closest('[role=option]');
           if (o && !o.closest('[data-ugvf=menurow]') && !o.hasAttribute('aria-disabled')) pickedUgRow();   // a greyed-out row can't be chosen
         }, true);
@@ -1376,7 +1377,7 @@
     const b = { auto, speed, bar, modeBtn, kind: isPlayBtn(auto) ? 'play' : 'auto', smart, icon, dot, cog, cogIcon, trayEl, pinned: isPinned(bar),
       border: `${cs.borderBottomWidth} ${cs.borderBottomStyle} ${cs.borderBottomColor}`,
       padB: cs.paddingBottom || '16px', barBorderInline: bar.style.borderBottom || '' };
-    // Smart scroll: start right away with the current settings (or stop, while listening).
+    // Voice scroll: start right away with the current settings (or stop, while listening).
     smart.addEventListener('click', e => {
       e.preventDefault(); e.stopPropagation();
       if (state.running) { stop(); return; }
@@ -1572,7 +1573,7 @@
         }
         applyBarMode(b);
       }
-      // Any new copy of the toolbar (e.g. the pinned one appearing) gets a Smart scroll too.
+      // Any new copy of the toolbar (e.g. the pinned one appearing) gets a Voice scroll too.
       const fresh = findToolbars();
       for (const tb of fresh) addBar(tb);
       if (!mount.bars.length) { mount.mode = null; }
