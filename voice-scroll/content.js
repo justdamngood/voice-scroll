@@ -1113,10 +1113,22 @@
   }
   // UG's newer toolbar: no Autoscroll/Speed. A yellow Play button ("Pause" while it runs) sits next to a mode
   // button ("Original" / "My tempo") that opens a menu. Play is where our Smart scroll goes.
+  // UG's mode button: text "Original"/"My tempo" (Play layout) or an icon button labelled "Change auto-scroll mode"
+  // (Autoscroll + Speed layout, shown when "My tempo" is the mode).
   const MODE_RE = /^\s*(original|my tempo|scroll type|voice scroll)\s*$/i;
+  function ownText(el) {
+    if (!el.querySelector('[data-ugvf]')) return el.textContent;
+    const c = el.cloneNode(true);
+    c.querySelectorAll('[data-ugvf]').forEach(x => x.remove());
+    return c.textContent;
+  }
+  function isModeBtn(x) {
+    return x.tagName === 'BUTTON' && !x.closest('[data-ugvf]') && !x.hasAttribute('data-ugvf') &&
+      (/auto[\s-]?scroll mode/i.test(x.getAttribute('aria-label') || '') || MODE_RE.test(ownText(x)));
+  }
   function modeButtonOf(play) {
     const g = play.parentElement;
-    return g ? [...g.querySelectorAll('button')].find(x => x !== play && !x.closest('[data-ugvf]') && MODE_RE.test(x.textContent)) || null : null;
+    return g ? [...g.querySelectorAll('button')].find(x => x !== play && isModeBtn(x)) || null : null;
   }
   function isPlayBtn(b) {
     return /^\s*(play|pause)\s*$/i.test(b.textContent) && !!b.querySelector('svg') && !!modeButtonOf(b);
@@ -1125,7 +1137,7 @@
     if (b.closest('[data-ugvf]') || mount.bars.some(x => x.auto === b)) return false;
     const t = b.textContent.trim();
     if (/^auto[\s-]?scroll/i.test(t) && t.length <= 24) return true;   // "Autoscroll", "Auto-scroll", "Autoscroll PRO"
-    if (/auto[\s-]?scroll/i.test(b.getAttribute('aria-label') || '')) return true;
+    if (/auto[\s-]?scroll/i.test(b.getAttribute('aria-label') || '') && !/mode/i.test(b.getAttribute('aria-label') || '')) return true;
     if (isPlayBtn(b)) return true;
     return !!b.querySelector('svg') && isSpeedBox(b.nextElementSibling);
   }
@@ -1142,7 +1154,7 @@
       if (!bar) bar = auto.parentElement && auto.parentElement.parentElement && auto.parentElement.parentElement.parentElement;
       // never use <body>/<html> (or something above them) as the "toolbar": the tray goes after it
       if (bar && (bar === document.body || bar === document.documentElement || !bar.parentElement)) bar = auto.parentElement;
-      const modeBtn = isPlayBtn(auto) ? modeButtonOf(auto) : null;
+      const modeBtn = [...bar.querySelectorAll('button')].find(x => x !== auto && isModeBtn(x)) || null;
       if (bar && bar !== document.body && bar.parentElement) out.push({ auto, speed, bar, modeBtn });
     }
     return out;
@@ -1211,14 +1223,21 @@
 
   function initModeLabel(b) {
     if (!b.modeBtn) return;
-    const spans = [...b.modeBtn.querySelectorAll('span')].filter(sp => sp.textContent.trim());
+    const spans = [...b.modeBtn.querySelectorAll('span')].filter(sp => sp.textContent.trim() && !sp.closest('[data-ugvf]'));
     b.nativeLabel = spans[spans.length - 1] || null;
-    if (!b.nativeLabel) return;
-    b.modeLabel = b.nativeLabel.cloneNode(false);
-    b.modeLabel.removeAttribute('id');
-    b.modeLabel.setAttribute('data-ugvf', 'modelabel');
-    b.modeLabel.textContent = 'Scroll type';
-    b.nativeLabel.after(b.modeLabel);
+    if (b.nativeLabel) {
+      b.modeLabel = b.nativeLabel.cloneNode(false);
+      b.modeLabel.removeAttribute('id');
+      b.modeLabel.setAttribute('data-ugvf', 'modelabel');
+      b.modeLabel.textContent = 'Scroll type';
+      b.nativeLabel.after(b.modeLabel);
+    } else {   // icon-only button (My tempo layout): add a text label so it looks like the Original one
+      b.modeLabel = document.createElement('span');
+      b.modeLabel.setAttribute('data-ugvf', 'modelabel');
+      b.modeLabel.textContent = 'Scroll type';
+      Object.assign(b.modeLabel.style, { marginLeft: '6px', marginRight: '6px', whiteSpace: 'nowrap' });
+      b.modeBtn.appendChild(b.modeLabel);
+    }
   }
 
   function applyBarMode(b) {
@@ -1230,6 +1249,14 @@
     set(b.cog, v ? 'inline-flex' : 'none');
     set(b.trayEl, v ? '' : 'none');
     if (b.modeLabel) { set(b.modeLabel, v ? '' : 'none'); set(b.nativeLabel, v ? 'none' : ''); }
+    // My tempo layout: the speed label / slider / stepper sit next to the mode button. Hide them while Voice scroll is on.
+    if (b.modeBtn && b.modeBtn.parentElement) {
+      b.hid = b.hid || [];
+      if (v) {
+        for (const x of b.modeBtn.parentElement.children)
+          if (x !== b.modeBtn && x !== b.auto && !x.hasAttribute('data-ugvf') && x.style.display !== 'none') { x.style.display = 'none'; b.hid.push(x); }
+      } else { for (const x of b.hid) x.style.display = ''; b.hid = []; }
+    }
   }
 
   function setVoice(on) {
@@ -1259,31 +1286,35 @@
       lb.setAttribute('data-ugvf-menu', '1');
       let ours = lb.querySelector('[data-ugvf=menurow]');
       if (!ours) {
-        const lastRow = rows[rows.length - 1];
-        let wrap = lastRow; while (wrap.parentElement && wrap.parentElement !== lb) wrap = wrap.parentElement;
+        // Clone UG's first row ("My tempo"), which is always available, so ours looks the same (never greyed out).
+        // It goes second, above "Original song" and the "Request this song" button that belongs to it.
+        const firstRow = rows.find(o => !o.hasAttribute('aria-disabled')) || rows[0];
+        let wrap = firstRow; while (wrap.parentElement && wrap.parentElement !== lb) wrap = wrap.parentElement;
         const sep = lb.querySelector('[role=separator]');
         const wrapC = wrap.cloneNode(true);
         wrapC.setAttribute('data-ugvf', 'menurow');
         const opt = wrapC.matches('[role=option]') ? wrapC : wrapC.querySelector('[role=option]');
-        opt.removeAttribute('id'); opt.removeAttribute('data-key'); opt.removeAttribute('data-collection');
+        for (const at of ['id', 'data-key', 'data-collection', 'data-disabled', 'aria-disabled']) opt.removeAttribute(at);
         const spans = [...opt.querySelectorAll('span')];
         if (spans[0]) spans[0].textContent = 'Voice scroll';
         if (spans[1]) spans[1].textContent = 'Page scrolls automatically as you sing';
         opt.setAttribute('data-ugvf-opt', '1');
-        if (sep) lb.appendChild(sep.cloneNode(true));
-        lb.appendChild(wrapC);
+        const sepAfterFirst = wrap.nextElementSibling && wrap.nextElementSibling.matches('[role=separator]') ? wrap.nextElementSibling : null;
+        if (sepAfterFirst) { sepAfterFirst.after(wrapC); if (sep) wrapC.after(sep.cloneNode(true)); }
+        else { wrap.after(wrapC); if (sep) wrap.after(sep.cloneNode(true)); }
         ours = wrapC;
         const choose = e => { e.preventDefault(); e.stopPropagation(); setVoice(true); closeModeMenu(); };
         wrapC.addEventListener('click', choose, true);
         wrapC.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') choose(e); }, true);
         // Picking one of UG's own modes turns Voice scroll off.
-        lb.addEventListener('click', e => {
+        // UG's menu is React-managed and may close on the press itself, before a click arrives, so also listen early.
+        for (const type of ['pointerup', 'mouseup', 'click']) lb.addEventListener(type, e => {
           const o = e.target.closest && e.target.closest('[role=option]');
-          if (o && !o.closest('[data-ugvf=menurow]')) setVoice(false);
+          if (o && !o.closest('[data-ugvf=menurow]') && !o.hasAttribute('aria-disabled')) setVoice(false);   // a greyed-out row can't be chosen
         }, true);
         lb.addEventListener('keydown', e => {
           if ((e.key === 'Enter' || e.key === ' ') && document.activeElement && document.activeElement.matches('[role=option]') &&
-              !document.activeElement.closest('[data-ugvf=menurow]')) setVoice(false);
+              !document.activeElement.closest('[data-ugvf=menurow]') && !document.activeElement.hasAttribute('aria-disabled')) setVoice(false);
         }, true);
       }
       const mine = ours.matches('[role=option]') ? ours : ours.querySelector('[role=option]');
@@ -1341,6 +1372,7 @@
   function removeBar(b) {
     if (b.auto) b.auto.style.display = '';
     if (b.speed) b.speed.style.display = '';
+    if (b.hid) for (const x of b.hid) x.style.display = '';
     if (b.modeLabel) b.modeLabel.remove();
     if (b.nativeLabel) b.nativeLabel.style.display = '';
     if (b.bar) b.bar.style.borderBottom = b.barBorderInline;
