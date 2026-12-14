@@ -4,7 +4,7 @@
 
 Voice Scroll is a free Chrome extension (Manifest V3) that listens to you sing, works out which lyric line you're on, and smoothly scrolls the [Ultimate Guitar](https://tabs.ultimate-guitar.com/) chords page to keep that line in view.
 
-> Status: **v0.5.1**, pre-release. Chrome Web Store listing is planned (first unlisted, then public).
+> Status: **v0.5.2**, pre-release. Chrome Web Store listing is planned (first unlisted, then public).
 
 ## Features
 
@@ -14,7 +14,7 @@ Voice Scroll is a free Chrome extension (Manifest V3) that listens to you sing, 
 - **Moves forward in small, safe steps**: big jumps need a strong match confirmed twice, and a wrong jump can be undone for 8 seconds. A "lost" mode searches the whole song if it loses your place.
 - **Visual feedback**: the current line is highlighted in yellow, and a dashed box shows its "probably here" guess.
 - **Smooth gliding scroll**: about 1.8 s per line, faster for bigger jumps.
-- **Sits in UG's toolbar**: a yellow **Smart scroll** button (starts and stops listening) and a round yellow cog (opens the settings panel) replace UG's own Autoscroll and Speed controls. It also works in the toolbar UG pins when you scroll down.
+- **Sits in UG's toolbar as a scroll mode**: UG's mode menu (the button that reads "Original") gets a third option, **Voice scroll**, selected by default on every page. While it is selected you get a yellow **Smart scroll** button (starts and stops listening) and a round yellow cog (opens the settings panel), UG's Play and speed controls are hidden, and UG's menu button reads "Scroll type". Pick My tempo or Original song and UG's toolbar is back to normal. It also works in the toolbar UG pins when you scroll down. If UG changes the page so the extension can't fit into the toolbar, it shows a separate floating panel instead.
 - **Settings**: sing-in language, match confidence, and space above the current line.
 - **Controls**: **Alt+S** to start or stop. Click any lyric line to re-sync to it. **↺** returns to the song start.
 - **Keeps the mic reliable**: it restarts speech recognition between lines, has a watchdog and retries, and turns the mic off when the tab is hidden.
@@ -41,13 +41,13 @@ Browser: Chrome, or another Chromium browser that provides the Web Speech API. *
 
 1. Download or clone this repository.
 2. Open `chrome://extensions` and turn on **Developer mode**.
-3. Click **Load unpacked** and select the `voice-scroll-0.5.1/` folder (the one that contains `manifest.json`).
+3. Click **Load unpacked** and select the `voice-scroll/` folder (the one that contains `manifest.json`).
 4. Open a chords page on Ultimate Guitar.
 
 ## Usage
 
 1. Open a chords page on `tabs.ultimate-guitar.com`.
-2. Click the yellow **Smart scroll** button in the toolbar, or press **Alt+S**.
+2. Make sure **Voice scroll** is selected in UG's mode menu (it is by default), then click the yellow **Smart scroll** button in the toolbar, or press **Alt+S**.
 3. Allow microphone access when Chrome asks.
 4. Start singing. The page scrolls to keep your line in view.
 5. Click the **cog** to open the panel. There you can set the singing language, match confidence, and how much space to leave above the current line.
@@ -64,7 +64,7 @@ Tips:
 - **Microphone:** used only while you have listening switched on. Chrome asks for your permission and shows its mic indicator.
 - **Speech recognition:** the extension uses Chrome's built-in Web Speech API. In Chrome this is typically processed by Google's speech service, so your audio is sent to Google under Chrome's own terms. Voice Scroll itself does not record, store or transmit audio or transcripts, and it has no servers or analytics. *(Check this wording against the current Chrome behaviour before publishing.)*
 - **Stored data:** only your settings (language, confidence, spacing, panel open state), in the page's `localStorage`.
-- **Privacy policy:** `TODO: link to the GitHub Pages privacy page`.
+- **Privacy policy:** https://justdamngood.github.io/voice-scroll/ (source in `docs/`).
 
 ## Support the project
 
@@ -75,13 +75,15 @@ Voice Scroll is free and always will be. If it helps your playing and you'd like
 Layout:
 
 ```
-voice-scroll-0.5.1/
+voice-scroll/
   manifest.json      MV3 manifest, one content script
   content.js         the whole extension (one IIFE)
   icons/             16, 32, 48, 128 px
 tests/
   rep_test.js        Node repro scripts for repeated identical lines
   rep_test2.js
+  toolbar_modes_test.js  jsdom test of the toolbar / Voice scroll mode (needs `npm i jsdom`)
+docs/                GitHub Pages site (privacy policy); Pages is set to publish from /docs
 PROJECT_CONTEXT.md   design notes and handoff
 ```
 
@@ -89,21 +91,21 @@ PROJECT_CONTEXT.md   design notes and handoff
 
 ### Tests
 
-There is no test framework yet, only Node repro scripts:
+There is no test framework yet, only Node scripts:
 
 ```sh
-node tests/rep_test2.js ./voice-scroll-0.5.1/content.js
+node tests/rep_test2.js ./voice-scroll/content.js
+npm i jsdom && node tests/toolbar_modes_test.js ./voice-scroll/content.js
 ```
 
 ### Known issues
 
-- When the next lyric line is **exactly identical** to the current one (for example three identical lines in a row), the highlight does not advance until a different line arrives. The cause and a proposed fix are in `PROJECT_CONTEXT.md`. The repro scripts above demonstrate it.
-- v0.5.1 was tested on a live UG page in a harness plus Node, but the full extension had not yet been run end to end in a normal Chrome profile at handoff.
+- Identical repeated lyric lines now advance (fixed in 0.5.2); `tests/rep_test2.js` shows the sequence.
 - UG changes its page structure from time to time. Detection uses text and structure instead of CSS class names, but breakage is still possible.
 
 ### Packaging for the Web Store
 
-Zip the contents of `voice-scroll-0.5.1/` so `manifest.json` is at the zip root.
+Zip the contents of `voice-scroll/` so `manifest.json` is at the zip root.
 
 ## Disclaimer
 

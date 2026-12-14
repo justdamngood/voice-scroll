@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy Policy – Voice Scroll for Guitar Tabs</title>
+<style>
+  :root { --yellow:#ffd706; --ink:#141417; --grey:#666669; --line:#e3e3e6; --bg:#f4f4f6; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  .bar { background:#fff; border-bottom:1px solid var(--line); padding:12px 16px; }
+  .bar-in { max-width:860px; margin:0 auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .pill { background:var(--yellow); color:#000; font-weight:600; font-size:15px; border-radius:18px; padding:7px 16px; }
+  .pill.cog { width:36px; height:36px; padding:0; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; }
+  .pill.cog svg { width:18px; height:18px; fill:currentColor; }
+  .bar .ghost { font-size:15px; color:var(--grey); margin-left:6px; }
+  main { max-width:860px; margin:0 auto; padding:24px 16px 56px; }
+  .crumbs { color:var(--grey); font-size:14px; margin-bottom:8px; }
+  h1 { font-size:30px; line-height:1.2; margin:0 0 4px; font-weight:700; letter-spacing:-.2px; }
+  .by { color:var(--grey); font-size:15px; margin-bottom:18px; }
+  .by b { color:var(--ink); }
+  .meta { display:flex; gap:24px; flex-wrap:wrap; background:#fff; border:1px solid var(--line); border-radius:8px; padding:12px 16px; font-size:14px; margin-bottom:18px; }
+  .meta span { color:var(--grey); } .meta b { color:var(--ink); font-weight:600; }
+  .tab { background:#fff; border:1px solid var(--line); border-radius:8px; padding:20px 22px; font:15px/1.7 "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace; overflow-wrap:anywhere; }
+  .tab .sec { display:block; margin:22px 0 6px; font-weight:700; }
+  .tab .sec:first-child { margin-top:0; }
+  .tab p { margin:0 0 10px; }
+  .tab .chord { font-weight:700; background:linear-gradient(transparent 62%, rgba(255,215,6,.55) 62%); }
+  .tab a { color:var(--ink); text-decoration:underline; text-decoration-color:var(--yellow); text-decoration-thickness:3px; text-underline-offset:2px; }
+  footer { color:var(--grey); font-size:13px; margin-top:20px; }
+</style>
+</head>
+<body>
+<div class="bar"><div class="bar-in">
+  <span class="pill">Smart scroll</span>
+  <span class="pill cog" aria-hidden="true"><svg viewBox="0 0 20 20"><path fill-rule="evenodd" clip-rule="evenodd" d="M14.5 2h-9L1 10l4.5 8h9l4.5-8zM10 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6"/></svg></span>
+  <span class="ghost">Voice Scroll for Guitar Tabs</span>
+</div></div>
+<main>
+  <div class="crumbs">Voice Scroll &rsaquo; Legal</div>
+  <h1>Privacy Policy</h1>
+  <div class="by">for <b>Voice Scroll for Guitar Tabs</b> (Chrome extension)</div>
+  <div class="meta">
+    <div><span>Type:</span> <b>Policy</b></div>
+    <div><span>Version:</span> <b>0.5.2</b></div>
+    <div><span>Last updated:</span> <b>14 December 2026</b></div>
+  </div>
+
+  <div class="tab">
+    <span class="sec">[Summary]</span>
+    <p>Voice Scroll listens to you sing and scrolls the <span class="chord">Ultimate Guitar</span> chords page to the line you are on. It has no servers, no accounts and no analytics. It does not collect, store or send your personal data.</p>
+
+    <span class="sec">[What the extension does with your voice]</span>
+    <p>Only while you have listening switched on, the extension uses your microphone (Chrome asks for your permission first and shows its microphone indicator). Speech is turned into text by the <span class="chord">Web Speech API</span> built into Chrome. In Chrome, this is typically handled by Google's speech service, so your audio may be sent to Google under Chrome's and Google's own terms. Voice Scroll itself does not record, save or transmit audio or transcripts. The recognised words are compared with the lyrics on the page, inside your browser, and then discarded.</p>
+
+    <span class="sec">[What is stored]</span>
+    <p>Only your settings (singing language, match confidence, spacing above the current line, and whether the panel is open). They are kept in the page's local storage in your browser and never leave your device.</p>
+
+    <span class="sec">[Permissions]</span>
+    <p>The extension requests no browser permissions. It runs only on <span class="chord">tabs.ultimate-guitar.com</span>. It reads the lyrics shown on that page to follow your singing, and it only adds its own buttons to the toolbar.</p>
+
+    <span class="sec">[What we do not do]</span>
+    <p>No advertising. No tracking. No selling or sharing of data. No remote code.</p>
+
+    <span class="sec">[Children]</span>
+    <p>The extension collects no personal data from anyone, including children.</p>
+
+    <span class="sec">[Changes]</span>
+    <p>If this policy changes, the new version will be published on this page with a new date.</p>
+
+    <span class="sec">[Contact]</span>
+    <p>Questions or concerns: open an issue at <a href="https://github.com/justdamngood/voice-scroll/issues">github.com/justdamngood/voice-scroll/issues</a>.</p>
+  </div>
+  <footer>Voice Scroll is an independent project and is not affiliated with or endorsed by Ultimate Guitar. "Ultimate Guitar" is a trademark of its owner.</footer>
+</main>
+</body>
+</html>

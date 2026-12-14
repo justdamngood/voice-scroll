@@ -1,4 +1,4 @@
-# Voice Scroll for Guitar Tabs — project context (handoff after v0.5.1)
+# Voice Scroll for Guitar Tabs — project context (state at v0.5.2)
 
 ## What it is
 A personal Chrome extension (Manifest V3) by Andrii, working name "UG Smart Scroll", public name **"Voice Scroll for Guitar Tabs"**.
@@ -8,14 +8,14 @@ so the line you're singing stays in view, hands-free while playing guitar.
 **Release plan (stated by Andrii):** publish on the Chrome Web Store, first unlisted, and share the link on Reddit for feedback. Then go public. The privacy page will be on GitHub Pages.
 
 ## Files (v0.5.1)
-- `voice-scroll-0.5.1/manifest.json`: MV3. One content script, no permissions, matches `https://tabs.ultimate-guitar.com/*`, `run_at: document_idle`.
-- `voice-scroll-0.5.1/content.js`: the whole extension (~1,400 lines, one IIFE).
-- `voice-scroll-0.5.1/icons/icon-{16,32,48,128}.png`
+- `voice-scroll/manifest.json`: MV3. One content script, no permissions, matches `https://tabs.ultimate-guitar.com/*`, `run_at: document_idle`.
+- `voice-scroll/content.js`: the whole extension (~1,400 lines, one IIFE).
+- `voice-scroll/icons/icon-{16,32,48,128}.png`
 - `voice-scroll-0.5.1.zip`: the same files, ready for Chrome Web Store upload.
 - `tests/rep_test.js`, `tests/rep_test2.js`: Node repro scripts for the open repeated-line bug (see below).
-  Run: `node tests/rep_test2.js ./voice-scroll-0.5.1/content.js`
+  Run: `node tests/rep_test2.js ./voice-scroll/content.js`
 
-On Andrii's Mac the working copy is at `~/Downloads/voice-scroll-0.5.0/voice-scroll-0.5.1/`, with the zip next to it. 0.5.0 is the parent folder.
+On Andrii's Mac the working copy is at `~/Downloads/voice-scroll-0.5.0/voice-scroll/`, with the zip next to it. 0.5.0 is the parent folder.
 
 ## Architecture of content.js
 1. **Pure text logic (no DOM)**, also runs in Node: when `window` is undefined it exports
@@ -64,14 +64,14 @@ On Andrii's Mac the working copy is at `~/Downloads/voice-scroll-0.5.0/voice-scr
 
 Testing note: the 0.5.1 pieces were tested on a live UG page in a browser harness plus Node. The full extension had not yet been run in Andrii's Chrome when this summary was written.
 
-## OPEN BUG (found after 0.5.1, not fixed)
-**When the next line is exactly the same as the current one, the highlight doesn't move. It only moves once a different line comes.**
-- Reproduced in Node (`tests/rep_test2.js`): with three identical 7-word lines, copy 1 → 2 moves, but **copy 3 never registers**. It stays on copy 2 and then jumps 4 → 6 at the next different line.
-  With very short repeats (3 words) it worked, because the 7-word window still reached a different line.
-- Cause (from the code, consistent with the repro): `CFG.heardWindow = 7` words. Once those 7 words contain only the repeated text, `alignScores` gives the current position and the next one **exactly the same score**.
-  The candidate loop picks the best with a strict `>`, starting from `cur`, so the tie always stays on `cur`.
-- Suggested fix (not implemented): count how many new words have been heard since the last move. If the line at `cur + 1` has the same words as `cur`, and roughly a full line's worth of words (e.g. ≥ 70–80% of its word count) has been heard since the move, move to `cur + 1`, using the singer's pace (`secPerLine`) as a sanity check.
-  Alternative: break ties toward `cur + 1` once the current line's word count has been "used up". Use the Node repro to check the fix, and that ordinary lines don't step too early.
+## Changes in 0.5.2
+Issues: #1 (floating panel), #2 (repeated lines), #3 (Voice scroll mode).
+1. **UG's toolbar changed** (measured live 14 Dec 2026): no "Autoscroll"/Speed any more. It now has a yellow Play button ("Pause" while running) plus a mode button ("Original"/"My tempo") that opens a `role=listbox` menu portal. 0.5.1 found nothing and fell back to the floating panel.
+2. **"Voice scroll" mode**: a third, last row in that menu (subtitle "Page scrolls automatically as you sing"), selected by default on every page load. While selected: UG's Play + speed hidden, our Smart scroll + cog shown, UG's mode button reads "Scroll type". Picking UG's own modes hides ours and restores UG's toolbar. The floating panel is still the fallback when no toolbar fits. The menu row is cloned from UG's last row (selection look comes from `aria-selected`), and re-added whenever the menu opens.
+3. **Identical repeated lines** now advance: after ~85% of a line's words have been heard since the last move, and the next line has the same words, the tracker steps to it (`Tracker.wordsSince`).
+4. Hardening: looser Autoscroll label match (old layout still supported), never use body/html as the toolbar, mounting wrapped in try/catch.
+5. Repo: `docs/` (privacy page for GitHub Pages; Pages publishes from /docs), `.gitignore`, `.DS_Store` untracked, folder `voice-scroll/` (load unpacked) edited in place instead of zips, `tests/toolbar_modes_test.js`.
+Not yet verified: running the full extension in Andrii's Chrome (jsdom model only, plus live DOM measurements).
 
 ## Working style notes for the next model
 - Andrii is a product manager (ex-engineer). He wants honest answers: say clearly what isn't known, and keep facts apart from guesses.

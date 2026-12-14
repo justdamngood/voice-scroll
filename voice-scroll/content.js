@@ -197,6 +197,7 @@
       this.lastMoveT = now;
       this.lastWordT = null;
       this.prevLen = 0;
+      this.wordsSince = 0;      // new words heard since the last move (for identical repeated lines)
       this.pending = null;
       this.lastKey = '';
     }
@@ -227,6 +228,7 @@
           if (gap <= CFG.speechGap) this.sung += gap;
         }
         this.lastWordT = now;
+        this.wordsSince += words.length - this.prevLen;
         this.prevLen = words.length;
         newWord = true;
       }
@@ -238,6 +240,27 @@
 
       const n = this.order.length;
       const lost = this.isLost(now);
+
+      // Identical repeated lines: the alignment scores the current and the next line exactly the same, so
+      // the normal search can never prefer the next one. Once about a full line of new words has been
+      // sung since the last move, and the next line has the same words, step to it.
+      if (this.cur >= 0 && this.cur + 1 < n && newWord) {
+        const a = this.lineAt(this.cur).words, b = this.lineAt(this.cur + 1).words;
+        if (a.length >= 3 && a.length === b.length && a.every((w, i) => w === b[i]) &&
+            this.wordsSince >= Math.ceil(0.85 * a.length) && this.sung >= 0.4 * this.secPerLine &&
+            lineHit(heard, b)) {
+          const p = this.cur + 1;
+          const el = (now - this.lastMoveT) / 1000;
+          if (el > 0.8 && el < 12) this.secPerLine = Math.min(12, Math.max(1.5, 0.7 * this.secPerLine + 0.3 * el));
+          this.undo = null;
+          this.cur = p;
+          const keepLen = this.prevLen, keepWordT = this.lastWordT;
+          this.reset(now);
+          this.prevLen = keepLen; this.lastWordT = keepWordT;
+          this.lastKey = key;
+          return { move: p, back: false, lost: false };
+        }
+      }
       const cands = [];
       {
         // Before it has found you (cur = -1) it assumes you start at the top of the song,
@@ -1088,9 +1111,22 @@
   function isSpeedBox(el) {
     return !!el && el.getAttribute('role') === 'spinbutton' && (/speed/i.test(el.textContent) || el.getAttribute('aria-valuemin') === '0.1');
   }
+  // UG's newer toolbar: no Autoscroll/Speed. A yellow Play button ("Pause" while it runs) sits next to a mode
+  // button ("Original" / "My tempo") that opens a menu. Play is where our Smart scroll goes.
+  const MODE_RE = /^\s*(original|my tempo|scroll type|voice scroll)\s*$/i;
+  function modeButtonOf(play) {
+    const g = play.parentElement;
+    return g ? [...g.querySelectorAll('button')].find(x => x !== play && !x.closest('[data-ugvf]') && MODE_RE.test(x.textContent)) || null : null;
+  }
+  function isPlayBtn(b) {
+    return /^\s*(play|pause)\s*$/i.test(b.textContent) && !!b.querySelector('svg') && !!modeButtonOf(b);
+  }
   function isNativeAuto(b) {
     if (b.closest('[data-ugvf]') || mount.bars.some(x => x.auto === b)) return false;
-    if (/^\s*autoscroll\s*$/i.test(b.textContent)) return true;
+    const t = b.textContent.trim();
+    if (/^auto[\s-]?scroll/i.test(t) && t.length <= 24) return true;   // "Autoscroll", "Auto-scroll", "Autoscroll PRO"
+    if (/auto[\s-]?scroll/i.test(b.getAttribute('aria-label') || '')) return true;
+    if (isPlayBtn(b)) return true;
     return !!b.querySelector('svg') && isSpeedBox(b.nextElementSibling);
   }
   function findToolbars() {
@@ -1104,7 +1140,10 @@
       for (let e = auto.parentElement, i = 0; e && i < 6; e = e.parentElement, i++)
         if (parseFloat(getComputedStyle(e).borderBottomWidth) > 0) { bar = e; break; }
       if (!bar) bar = auto.parentElement && auto.parentElement.parentElement && auto.parentElement.parentElement.parentElement;
-      if (bar) out.push({ auto, speed, bar });
+      // never use <body>/<html> (or something above them) as the "toolbar": the tray goes after it
+      if (bar && (bar === document.body || bar === document.documentElement || !bar.parentElement)) bar = auto.parentElement;
+      const modeBtn = isPlayBtn(auto) ? modeButtonOf(auto) : null;
+      if (bar && bar !== document.body && bar.parentElement) out.push({ auto, speed, bar, modeBtn });
     }
     return out;
   }
@@ -1163,22 +1202,120 @@
     b.cog.setAttribute('aria-expanded', String(open));
   }
 
+  // ---- Voice scroll mode -------------------------------------------------------------------------------
+  // UG's mode button ("Original" / "My tempo") opens a menu. We add a third row, "Voice scroll", and select it
+  // by default on every page load. While it is selected: UG's Play and Speed are hidden, our Smart scroll + cog
+  // show, and UG's mode button reads "Scroll type". In UG's own modes our controls are hidden and UG's toolbar is
+  // back to normal. Without a mode button (older UG layout) our controls are always shown.
+  let voiceOn = true;
+
+  function initModeLabel(b) {
+    if (!b.modeBtn) return;
+    const spans = [...b.modeBtn.querySelectorAll('span')].filter(sp => sp.textContent.trim());
+    b.nativeLabel = spans[spans.length - 1] || null;
+    if (!b.nativeLabel) return;
+    b.modeLabel = b.nativeLabel.cloneNode(false);
+    b.modeLabel.removeAttribute('id');
+    b.modeLabel.setAttribute('data-ugvf', 'modelabel');
+    b.modeLabel.textContent = 'Scroll type';
+    b.nativeLabel.after(b.modeLabel);
+  }
+
+  function applyBarMode(b) {
+    const v = voiceOn || !b.modeBtn;
+    const set = (el, val) => { if (el && el.style.display !== val) el.style.display = val; };
+    set(b.auto, v ? 'none' : '');
+    if (b.speed && b.speed.isConnected) set(b.speed, v ? 'none' : '');
+    set(b.smart, v ? '' : 'none');
+    set(b.cog, v ? 'inline-flex' : 'none');
+    set(b.trayEl, v ? '' : 'none');
+    if (b.modeLabel) { set(b.modeLabel, v ? '' : 'none'); set(b.nativeLabel, v ? 'none' : ''); }
+  }
+
+  function setVoice(on) {
+    if (voiceOn === on) return;
+    voiceOn = on;
+    if (!on && state.running) stop();
+    for (const b of mount.bars) applyBarMode(b);
+    placeMarkers();
+    render();
+  }
+
+  function closeModeMenu() {
+    const mb = mount.bars.map(x => x.modeBtn).find(m => m && m.getAttribute('aria-expanded') === 'true');
+    if (mb) mb.click();
+    setTimeout(() => {
+      const lb = document.querySelector('[role=listbox][data-ugvf-menu]');
+      if (lb && lb.isConnected) lb.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    }, 200);
+  }
+
+  // Add the "Voice scroll" row to UG's mode menu whenever it is open.
+  function ensureMenu() {
+    for (const lb of document.querySelectorAll('[role=listbox]')) {
+      if (lb.closest('[data-ugvf]')) continue;
+      const rows = [...lb.querySelectorAll('[role=option]')].filter(o => !o.closest('[data-ugvf=menurow]'));
+      if (!rows.length || !rows.some(o => /my tempo|original song/i.test(o.textContent))) continue;
+      lb.setAttribute('data-ugvf-menu', '1');
+      let ours = lb.querySelector('[data-ugvf=menurow]');
+      if (!ours) {
+        const lastRow = rows[rows.length - 1];
+        let wrap = lastRow; while (wrap.parentElement && wrap.parentElement !== lb) wrap = wrap.parentElement;
+        const sep = lb.querySelector('[role=separator]');
+        const wrapC = wrap.cloneNode(true);
+        wrapC.setAttribute('data-ugvf', 'menurow');
+        const opt = wrapC.matches('[role=option]') ? wrapC : wrapC.querySelector('[role=option]');
+        opt.removeAttribute('id'); opt.removeAttribute('data-key'); opt.removeAttribute('data-collection');
+        const spans = [...opt.querySelectorAll('span')];
+        if (spans[0]) spans[0].textContent = 'Voice scroll';
+        if (spans[1]) spans[1].textContent = 'Page scrolls automatically as you sing';
+        opt.setAttribute('data-ugvf-opt', '1');
+        if (sep) lb.appendChild(sep.cloneNode(true));
+        lb.appendChild(wrapC);
+        ours = wrapC;
+        const choose = e => { e.preventDefault(); e.stopPropagation(); setVoice(true); closeModeMenu(); };
+        wrapC.addEventListener('click', choose, true);
+        wrapC.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') choose(e); }, true);
+        // Picking one of UG's own modes turns Voice scroll off.
+        lb.addEventListener('click', e => {
+          const o = e.target.closest && e.target.closest('[role=option]');
+          if (o && !o.closest('[data-ugvf=menurow]')) setVoice(false);
+        }, true);
+        lb.addEventListener('keydown', e => {
+          if ((e.key === 'Enter' || e.key === ' ') && document.activeElement && document.activeElement.matches('[role=option]') &&
+              !document.activeElement.closest('[data-ugvf=menurow]')) setVoice(false);
+        }, true);
+      }
+      const mine = ours.matches('[role=option]') ? ours : ours.querySelector('[role=option]');
+      mine.setAttribute('aria-selected', String(voiceOn));
+      for (const o of rows) if (voiceOn && o.getAttribute('aria-selected') !== 'false') o.setAttribute('aria-selected', 'false');
+    }
+  }
+
   function addBar(tb) {
-    const { auto, speed, bar } = tb;
+    try { return addBarUnsafe(tb); }
+    catch (err) {
+      console.warn('[Voice Scroll] could not mount toolbar', err);
+      if (tb.auto) tb.auto.style.display = '';
+      if (tb.speed) tb.speed.style.display = '';
+      if (tb.auto && tb.auto.parentElement) tb.auto.parentElement.querySelectorAll('[data-ugvf]').forEach(el => el.remove());
+      return null;
+    }
+  }
+  function addBarUnsafe(tb) {
+    const { auto, speed, bar, modeBtn } = tb;
     const { smart, icon, dot, cog, cogIcon } = makeSmart(auto);
     auto.after(smart);
     smart.after(cog);
     const gap = getComputedStyle(auto.parentElement).columnGap;
     if (!gap || gap === 'normal' || parseFloat(gap) === 0) cog.style.marginLeft = '8px';
-    auto.style.display = 'none';
-    if (speed) speed.style.display = 'none';
     const cs = getComputedStyle(bar);
     const trayEl = document.createElement('div');
     trayEl.setAttribute('data-ugvf', 'tray');
     Object.assign(trayEl.style, { paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight, paddingTop: '0', paddingBottom: '0',
       borderBottom: 'none', background: effectiveBg(bar) });
     bar.after(trayEl);
-    const b = { auto, speed, bar, smart, icon, dot, cog, cogIcon, trayEl, pinned: isPinned(bar),
+    const b = { auto, speed, bar, modeBtn, smart, icon, dot, cog, cogIcon, trayEl, pinned: isPinned(bar),
       border: `${cs.borderBottomWidth} ${cs.borderBottomStyle} ${cs.borderBottomColor}`,
       padB: cs.paddingBottom || '16px', barBorderInline: bar.style.borderBottom || '' };
     // Smart scroll: start right away with the current settings (or stop, while listening).
@@ -1196,12 +1333,16 @@
       setTrayOpen(!openFor(b));
     }, true);
     mount.bars.push(b);
+    initModeLabel(b);
+    applyBarMode(b);
     return b;
   }
 
   function removeBar(b) {
     if (b.auto) b.auto.style.display = '';
     if (b.speed) b.speed.style.display = '';
+    if (b.modeLabel) b.modeLabel.remove();
+    if (b.nativeLabel) b.nativeLabel.style.display = '';
     if (b.bar) b.bar.style.borderBottom = b.barBorderInline;
     b.smart.remove();
     b.cog.remove();
@@ -1281,11 +1422,13 @@
   function mountToolbars(tbs) {
     unmountFloat();
     for (const tb of tbs) addBar(tb);
+    if (!mount.bars.length) return false;   // every attempt failed: stay as we are (floating fallback)
     ui.float.style.display = 'none';
     ui.float.after(ui.shell);
     mount.mode = 'toolbar';
     placeTray(pickActive());
     render();
+    return true;
   }
 
   function unmountToolbars() {
@@ -1359,8 +1502,7 @@
           if (hadTray) mount.active = null;
           continue;
         }
-        if (b.auto.style.display !== 'none') b.auto.style.display = 'none';
-        if (b.speed && b.speed.isConnected && b.speed.style.display !== 'none') b.speed.style.display = 'none';
+        applyBarMode(b);
       }
       // Any new copy of the toolbar (e.g. the pinned one appearing) gets a Smart scroll too.
       const fresh = findToolbars();
@@ -1374,8 +1516,7 @@
       }
     }
     const tbs = findToolbars();
-    if (tbs.length) {
-      mountToolbars(tbs);
+    if (tbs.length && mountToolbars(tbs)) {
       if (!state.tracker && findTabEl()) { ensureIndex(); render(); }   // so the panel can show "Line – of N"
       return;
     }
@@ -1388,7 +1529,7 @@
   // A toolbar copy that just appeared (the pinned one, when you scroll down) or just went away is
   // handled right in the observer, which runs before the browser paints — so UG's Autoscroll
   // never shows, not even for a frame. Everything else goes through a throttled check.
-  const ensureMountSoon = throttle(ensureMount, 150);
+  const ensureMountSoon = throttle(() => { ensureMount(); ensureMenu(); }, 150);
   function touchesToolbar(muts) {
     for (const m of muts) {
       for (const n of m.addedNodes) {
@@ -1400,7 +1541,16 @@
     }
     return false;
   }
-  new MutationObserver(muts => { if (touchesToolbar(muts)) ensureMount(); else ensureMountSoon(); })
+  function touchesMenu(muts) {
+    for (const m of muts)
+      for (const n of m.addedNodes)
+        if (n.nodeType === 1 && !n.closest('[data-ugvf]') && (n.matches('[role=listbox]') || n.querySelector('[role=listbox]'))) return true;
+    return false;
+  }
+  new MutationObserver(muts => {
+    if (touchesMenu(muts)) ensureMenu();
+    if (touchesToolbar(muts)) ensureMount(); else ensureMountSoon();
+  })
     .observe(document.documentElement, { childList: true, subtree: true });
   setInterval(ensureMount, 2000);
   ensureMount();
