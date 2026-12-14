@@ -71,6 +71,7 @@ Issues: #1 (floating panel), #2 (repeated lines), #3 (Voice scroll mode).
 3. **Identical repeated lines** now advance: after ~85% of a line's words have been heard since the last move, and the next line has the same words, the tracker steps to it (`Tracker.wordsSince`).
 4. Hardening: looser Autoscroll label match (old layout still supported), never use body/html as the toolbar, mounting wrapped in try/catch.
 5. Repo: `docs/` (privacy page for GitHub Pages; Pages publishes from /docs), `.gitignore`, `.DS_Store` untracked, folder `voice-scroll/` (load unpacked) edited in place instead of zips, `tests/toolbar_modes_test.js`.
+Later fixes (issues #4-#6): in the My tempo layout the mode button is only a grey circle with an arrow, so our "Scroll type" label is a sibling after it (not inside); UG rebuilds the toolbar when the mode changes, so every update re-checks each mounted bar (layout kind, mode button) and rebuilds/re-places Smart scroll + cog right after UG's Play/Autoscroll; UG's own check mark is hidden while Voice scroll is on and restored afterwards; if UG leaves its menu open after a pick we close it.
 Verified live (14 Dec, Claude in Chrome on Andrii's Chrome): default Voice scroll, menu order/colours, switching to My tempo and back on a normal song and on one without an original. Not tested live: actually singing / scrolling.
 
 ## Working style notes for the next model

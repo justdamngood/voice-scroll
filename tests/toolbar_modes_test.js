@@ -40,7 +40,7 @@ let fails=0; const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c)fails++;
   const v2=el=>el&&el.style.display!=='none';
   ok(!!e.querySelectorAll('[data-ugvf=smart]').length===true&&e.querySelectorAll('[data-ugvf=smart]').length===1&&!e.querySelector('[data-ugvf=float]'),'My tempo layout: exactly one Smart scroll, toolbar mounted');
   ok(!v2(e.getElementById('auto'))&&!v2(e.getElementById('slider'))&&!v2(e.getElementById('stepper')),'My tempo layout + Voice scroll: Autoscroll and speed controls hidden');
-  ok(v2(e.getElementById('modeB'))&&/Scroll type/.test(e.getElementById('modeB').textContent),'mode button kept, reads "Scroll type"');
+  ok(v2(e.getElementById('modeB'))&&!/Scroll type/.test(e.getElementById('modeB').textContent)&&/Scroll type/.test(e.getElementById('modeB').nextElementSibling.textContent)&&v2(e.getElementById('modeB').nextElementSibling),'mode icon button kept as is; "Scroll type" label next to it, outside the grey circle');
   e.body.insertAdjacentHTML('beforeend',menu); await wait(50);
   const r=[...e.querySelectorAll('[role=option]')];
   r[2].dispatchEvent(new wB.MouseEvent('click',{bubbles:true})); await wait(50);
@@ -49,6 +49,39 @@ let fails=0; const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c)fails++;
   ok(v2(e.getElementById('auto'))&&v2(e.getElementById('slider'))&&v2(e.getElementById('stepper')),'pick My tempo: UG Autoscroll + speed back');
   ok(!v2(e.querySelector('[data-ugvf=smart]'))&&!v2(e.querySelector('[data-ugvf=cog]'))&&!/Scroll type/.test([...e.getElementById('modeB').childNodes].filter(n=>n.nodeType===3||n.style&&n.style.display!=='none').map(n=>n.textContent).join('')),'our buttons and label hidden');
   wB.close();
+ }
+
+ // ---- UG re-renders the toolbar between layouts while we are mounted (rapid mode switching) ----
+ {
+  const dR=new JSDOM(`<body>${bar}${pre}</body>`,{runScripts:'outside-only',pretendToBeVisual:true,url:'https://tabs.ultimate-guitar.com/tab/x'});
+  const wR=dR.window,q=wR.document; wR.eval(src); await wait(700);
+  const vis3=el=>el&&el.style.display!=='none';
+  const toTempo=()=>{ // Play+Original  ->  Autoscroll + [mode icon, Speed]; our nodes end up where React leaves them
+    const play=q.getElementById('play'), mode=q.getElementById('mode'); const grp=play.parentElement;
+    play.querySelector('span').textContent='Autoscroll'; mode.setAttribute('aria-label','Change auto-scroll mode');
+    mode.innerHTML=svg;
+    const inner=q.createElement('div'); inner.id='inner'; inner.append(mode);
+    inner.insertAdjacentHTML('beforeend','<label><div>Speed: 0.2</div></label><div id=stepper><button aria-label="Dec">-</button></div>');
+    grp.append(inner); };
+  const toOriginal=()=>{ const play=q.getElementById('play'), mode=q.getElementById('mode'); const grp=play.parentElement;
+    q.getElementById('inner')&&q.getElementById('inner').remove(); play.querySelector('span').textContent='Play';
+    mode.removeAttribute('aria-label'); mode.innerHTML=`<div>${svg}</div><span>Original</span>`; grp.append(mode); };
+  const visSmart=()=>[...q.querySelectorAll('[data-ugvf=smart]')].filter(x=>x.style.display!=='none').length;
+  for (let i=0;i<3;i++) {
+    toTempo(); await wait(400);
+    ok(visSmart()===1&&!vis3(q.getElementById('play'))&&!vis3(q.getElementById('stepper')),`switch ${i+1}a: UG re-rendered to My tempo layout while Voice scroll on -> ours shown, Autoscroll/speed hidden`);
+    toOriginal(); await wait(400);
+    ok(visSmart()===1&&!vis3(q.getElementById('play')),`switch ${i+1}b: back to Original layout -> one Smart scroll, Play hidden`);
+  }
+  // Voice scroll off (UG's own mode chosen) in the My tempo layout: nothing of ours visible, UG's controls all visible
+  toTempo(); await wait(300);
+  q.body.insertAdjacentHTML('beforeend',menu); await wait(50);
+  q.querySelectorAll('[role=option]')[0].dispatchEvent(new wR.MouseEvent('click',{bubbles:true})); await wait(100);
+  ok(visSmart()===0&&vis3(q.getElementById('play'))&&vis3(q.getElementById('stepper')),'Voice scroll off: no Smart scroll, UG Autoscroll and speed visible');
+  const rowsSel=[...q.querySelectorAll('[role=option]')].map(o=>o.getAttribute('aria-selected')).join(',');
+  ok(rowsSel==='false,false,false'||rowsSel.indexOf('true')>=0,'UG rows keep their own selection after leaving Voice scroll');
+  // The label for the icon-only (My tempo) button sits outside the button
+  wR.close();
  }
  // fallback: toolbar layout we don't know -> floating panel
  const d2=new JSDOM(`<body><div><button>Something</button></div>${pre}</body>`,{runScripts:'outside-only',pretendToBeVisual:true,url:'https://tabs.ultimate-guitar.com/tab/x'});

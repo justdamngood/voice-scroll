@@ -1231,12 +1231,16 @@
       b.modeLabel.setAttribute('data-ugvf', 'modelabel');
       b.modeLabel.textContent = 'Scroll type';
       b.nativeLabel.after(b.modeLabel);
-    } else {   // icon-only button (My tempo layout): add a text label so it looks like the Original one
+    } else {
+      // Icon-only button (My tempo layout: just an arrow in a grey circle). The text goes next to the button, on the
+      // toolbar's own background, so the circle stays a circle and the button doesn't resize on hover.
+      const cs = getComputedStyle(b.modeBtn);
       b.modeLabel = document.createElement('span');
       b.modeLabel.setAttribute('data-ugvf', 'modelabel');
       b.modeLabel.textContent = 'Scroll type';
-      Object.assign(b.modeLabel.style, { marginLeft: '6px', marginRight: '6px', whiteSpace: 'nowrap' });
-      b.modeBtn.appendChild(b.modeLabel);
+      Object.assign(b.modeLabel.style, { whiteSpace: 'nowrap', marginLeft: '2px', marginRight: '4px', alignSelf: 'center',
+        fontSize: cs.fontSize, fontWeight: '500', color: cs.color, fontFamily: 'inherit' });
+      b.modeBtn.after(b.modeLabel);
     }
   }
 
@@ -1263,13 +1267,33 @@
     if (voiceOn === on) return;
     voiceOn = on;
     if (!on && state.running) stop();
+    if (!on) restoreMenuSelection();
     for (const b of mount.bars) applyBarMode(b);
     placeMarkers();
     render();
   }
 
+  // While Voice scroll is on we show UG's rows as unselected. Remember what UG had, and put it back afterwards.
+  function restoreMenuSelection() {
+    for (const o of document.querySelectorAll('[data-ugvf-was]')) {
+      o.setAttribute('aria-selected', o.getAttribute('data-ugvf-was'));
+      o.removeAttribute('data-ugvf-was');
+    }
+  }
+
+  let pickTimer = 0;
+  function pickedUgRow() {
+    if (!voiceOn) return;
+    clearTimeout(pickTimer);
+    // After UG has handled the press itself. If UG leaves its menu open (e.g. the mode didn't change), close it.
+    pickTimer = setTimeout(() => {
+      setVoice(false);
+      setTimeout(() => { if (document.querySelector('[role=listbox][data-ugvf-menu]')) closeModeMenu(); }, 250);
+    }, 0);
+  }
+
   function closeModeMenu() {
-    const mb = mount.bars.map(x => x.modeBtn).find(m => m && m.getAttribute('aria-expanded') === 'true');
+    const mb = [...document.querySelectorAll('button[aria-expanded=true]')].find(isModeBtn);
     if (mb) mb.click();
     setTimeout(() => {
       const lb = document.querySelector('[role=listbox][data-ugvf-menu]');
@@ -1310,16 +1334,19 @@
         // UG's menu is React-managed and may close on the press itself, before a click arrives, so also listen early.
         for (const type of ['pointerup', 'mouseup', 'click']) lb.addEventListener(type, e => {
           const o = e.target.closest && e.target.closest('[role=option]');
-          if (o && !o.closest('[data-ugvf=menurow]') && !o.hasAttribute('aria-disabled')) setVoice(false);   // a greyed-out row can't be chosen
+          if (o && !o.closest('[data-ugvf=menurow]') && !o.hasAttribute('aria-disabled')) pickedUgRow();   // a greyed-out row can't be chosen
         }, true);
         lb.addEventListener('keydown', e => {
           if ((e.key === 'Enter' || e.key === ' ') && document.activeElement && document.activeElement.matches('[role=option]') &&
-              !document.activeElement.closest('[data-ugvf=menurow]') && !document.activeElement.hasAttribute('aria-disabled')) setVoice(false);
+              !document.activeElement.closest('[data-ugvf=menurow]') && !document.activeElement.hasAttribute('aria-disabled')) pickedUgRow();
         }, true);
       }
       const mine = ours.matches('[role=option]') ? ours : ours.querySelector('[role=option]');
       mine.setAttribute('aria-selected', String(voiceOn));
-      for (const o of rows) if (voiceOn && o.getAttribute('aria-selected') !== 'false') o.setAttribute('aria-selected', 'false');
+      for (const o of rows) {
+        if (!voiceOn) continue;
+        if (o.getAttribute('aria-selected') === 'true') { o.setAttribute('data-ugvf-was', 'true'); o.setAttribute('aria-selected', 'false'); }
+      }
     }
   }
 
@@ -1346,7 +1373,7 @@
     Object.assign(trayEl.style, { paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight, paddingTop: '0', paddingBottom: '0',
       borderBottom: 'none', background: effectiveBg(bar) });
     bar.after(trayEl);
-    const b = { auto, speed, bar, modeBtn, smart, icon, dot, cog, cogIcon, trayEl, pinned: isPinned(bar),
+    const b = { auto, speed, bar, modeBtn, kind: isPlayBtn(auto) ? 'play' : 'auto', smart, icon, dot, cog, cogIcon, trayEl, pinned: isPinned(bar),
       border: `${cs.borderBottomWidth} ${cs.borderBottomStyle} ${cs.borderBottomColor}`,
       padB: cs.paddingBottom || '16px', barBorderInline: bar.style.borderBottom || '' };
     // Smart scroll: start right away with the current settings (or stop, while listening).
@@ -1528,6 +1555,15 @@
     if (mount.mode === 'toolbar') {
       // Drop toolbars React removed or replaced; keep the originals hidden.
       for (const b of mount.bars.slice()) {
+        // UG swaps its toolbar between layouts when the mode changes (Play + "Original" <-> Autoscroll + mode icon + Speed),
+        // and may reuse our elements' neighbours. If this bar no longer matches what we mounted, start it over.
+        if (b.bar.isConnected && b.auto.isConnected) {
+          const kind = isPlayBtn(b.auto) ? 'play' : 'auto';
+          const curMode = [...b.bar.querySelectorAll('button')].find(x => x !== b.auto && isModeBtn(x)) || null;
+          if (kind !== b.kind || curMode !== b.modeBtn) { const hadTray = mount.active === b; removeBar(b); if (hadTray) mount.active = null; continue; }
+          if (b.smart.previousElementSibling !== b.auto) b.auto.after(b.smart);
+          if (b.smart.nextElementSibling !== b.cog) b.smart.after(b.cog);
+        }
         if (!b.bar.isConnected || !b.auto.isConnected || !b.smart.isConnected || !b.cog.isConnected || !b.trayEl.isConnected) {
           const hadTray = mount.active === b;
           removeBar(b);
