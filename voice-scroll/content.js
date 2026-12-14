@@ -1253,6 +1253,12 @@
     set(b.cog, v ? 'inline-flex' : 'none');
     set(b.trayEl, v ? '' : 'none');
     if (b.modeLabel) { set(b.modeLabel, v ? '' : 'none'); set(b.nativeLabel, v ? 'none' : ''); }
+    // My tempo layout: UG's pill shrinks its right padding on hover (room for the speed stepper). With the stepper hidden
+    // that made the pill jump in size under the mouse, so keep the resting padding while Voice scroll is on.
+    if (b.modeLabel && !b.nativeLabel && b.modeBtn && b.modeBtn.parentElement) {
+      const pill = b.modeBtn.parentElement;
+      if (v) pill.style.setProperty('padding-right', '16px', 'important'); else pill.style.removeProperty('padding-right');
+    }
     // My tempo layout: the speed label / slider / stepper sit next to the mode button. Hide them while Voice scroll is on.
     if (b.modeBtn && b.modeBtn.parentElement) {
       b.hid = b.hid || [];
@@ -1401,6 +1407,7 @@
     if (b.auto) b.auto.style.display = '';
     if (b.speed) b.speed.style.display = '';
     if (b.hid) for (const x of b.hid) x.style.display = '';
+    if (b.modeLabel && !b.nativeLabel && b.modeBtn && b.modeBtn.parentElement) b.modeBtn.parentElement.style.removeProperty('padding-right');
     if (b.modeLabel) b.modeLabel.remove();
     if (b.nativeLabel) b.nativeLabel.style.display = '';
     if (b.bar) b.bar.style.borderBottom = b.barBorderInline;
