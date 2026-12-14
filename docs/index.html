@@ -16,6 +16,8 @@
   .bar .ghost { font-size:15px; color:var(--grey); margin-left:6px; }
   main { max-width:860px; margin:0 auto; padding:24px 16px 56px; }
   .crumbs { color:var(--grey); font-size:14px; margin-bottom:8px; }
+  .crumbs a { color:var(--grey); text-decoration:underline; text-decoration-color:var(--yellow); text-decoration-thickness:2px; text-underline-offset:2px; }
+  .crumbs a:hover { color:var(--ink); }
   h1 { font-size:30px; line-height:1.2; margin:0 0 4px; font-weight:700; letter-spacing:-.2px; }
   .by { color:var(--grey); font-size:15px; margin-bottom:18px; }
   .by b { color:var(--ink); }
@@ -37,7 +39,8 @@
   <span class="ghost">Voice Scroll for Guitar Tabs</span>
 </div></div>
 <main>
-  <div class="crumbs">Voice Scroll &rsaquo; Legal</div>
+  <!-- TODO: replace href="#" with the Chrome Web Store listing URL once the extension is published -->
+  <div class="crumbs"><a href="#">Voice Scroll</a> &rsaquo; <a href="./">Legal</a></div>
   <h1>Privacy Policy</h1>
   <div class="by">for <b>Voice Scroll for Guitar Tabs</b> (Chrome extension)</div>
   <div class="meta">
