@@ -1281,7 +1281,7 @@
   // UG's mode button ("Original" / "My tempo") opens a menu. We add a third row, "Voice scroll", and select it
   // by default on every page load. While it is selected: UG's Play and Speed are hidden, our Voice scroll + cog
   // show, and UG's mode button reads "Scroll type". In UG's own modes our controls are hidden and UG's toolbar is
-  // back to normal. Without a mode button (older UG layout) our controls are always shown.
+  // back to normal. Without a mode button (signed-out UG) our controls are always shown next to UG's own Autoscroll and Speed.
   let voiceOn = true;
 
   function initModeLabel(b) {
@@ -1309,9 +1309,11 @@
 
   function applyBarMode(b) {
     const v = voiceOn || !b.modeBtn;
+    // Without a mode menu (signed-out UG) there is no way back to UG's own autoscroll, so it stays visible next to ours.
+    const hideNative = v && !!b.modeBtn;
     const set = (el, val) => { if (el && el.style.display !== val) el.style.display = val; };
-    set(b.auto, v ? 'none' : '');
-    if (b.speed && b.speed.isConnected) set(b.speed, v ? 'none' : '');
+    set(b.auto, hideNative ? 'none' : '');
+    if (b.speed && b.speed.isConnected) set(b.speed, hideNative ? 'none' : '');
     set(b.smart, v ? '' : 'none');
     set(b.cog, v ? 'inline-flex' : 'none');
     set(b.trayEl, v ? '' : 'none');

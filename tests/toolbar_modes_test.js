@@ -84,6 +84,18 @@ let fails=0; const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c)fails++;
   wR.close();
  }
 
+ // ---- Signed-out UG: Autoscroll + Speed, no mode menu at all ----
+ {
+  const barS=`<div style="border-bottom:1px solid #ccc;display:flex;gap:8px;padding:8px"><div><button id=auto>${svg}<span>Autoscroll</span></button><div id=speedbox><label><div>Speed: 0.2</div></label><div id=slider><input></div></div></div><button><span>Simplify</span></button><div role="spinbutton"><label><div>Transpose</div></label></div></div>`;
+  const dS=new JSDOM(`<body>${barS}${pre}</body>`,{runScripts:'outside-only',pretendToBeVisual:true,url:'https://tabs.ultimate-guitar.com/tab/x'});
+  const wS=dS.window,g=wS.document; wS.eval(src); await wait(700);
+  const v4=el=>el&&el.style.display!=='none';
+  ok(g.querySelectorAll('[data-ugvf=smart]').length===1&&!g.querySelector('[data-ugvf=float]'),'signed-out layout: toolbar mounted, one Voice scroll button');
+  ok(v4(g.getElementById('auto'))&&v4(g.getElementById('speedbox')),'signed-out layout: UG Autoscroll and Speed stay visible');
+  ok(v4(g.querySelector('[data-ugvf=smart]'))&&v4(g.querySelector('[data-ugvf=cog]')),'signed-out layout: Voice scroll + cog visible too');
+  wS.close();
+ }
+
  // ---- UG selects on the press and removes its menu: the release never reaches the menu ----
  {
   const dP=new JSDOM(`<body>${bar}${pre}</body>`,{runScripts:'outside-only',pretendToBeVisual:true,url:'https://tabs.ultimate-guitar.com/tab/x'});
