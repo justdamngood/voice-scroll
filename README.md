@@ -4,12 +4,12 @@
 
 Voice Scroll is a free Chrome extension (Manifest V3) that listens to you sing, works out which lyric line you're on, and smoothly scrolls the [Ultimate Guitar](https://tabs.ultimate-guitar.com/) chords page to keep that line in view.
 
-> Status: **v0.5.2**, pre-release. Chrome Web Store listing is planned (first unlisted, then public).
+> Status: **v0.5.3**, pre-release. Chrome Web Store listing is planned (first unlisted, then public).
 
 ## Features
 
 - **Hands-free scrolling**: follows your singing instead of a fixed timer, so it keeps up when you slow down, speed up or pause.
-- **Lyric-aware tracking**: ignores chord lines and tab lines and matches only lyrics.
+- **Lyric-aware tracking**: ignores chord lines and tab lines and matches only lyrics. It copes with words the speech recognizer misses in the middle of a line.
 - **Section labels understood**: `[Chorus]`, `[Verse 2]`, `Chorus x2`. A bare label such as `Chorus` jumps back to the earlier section with that name, so repeats are followed in the order they are actually sung.
 - **Moves forward in small, safe steps**: big jumps need a strong match confirmed twice, and a wrong jump can be undone for 8 seconds. A "lost" mode searches the whole song if it loses your place.
 - **Visual feedback**: the current line is highlighted in yellow, and a dashed box shows its "probably here" guess.
@@ -82,6 +82,7 @@ voice-scroll/
 tests/
   rep_test.js        Node repro scripts for repeated identical lines
   rep_test2.js
+  missed_words_test.js   Node test: tracking when the recognizer misses words (made-up lines)
   toolbar_modes_test.js  jsdom test of the toolbar / Voice scroll mode (needs `npm i jsdom`)
 docs/                GitHub Pages site (privacy policy); Pages is set to publish from /docs
 PROJECT_CONTEXT.md   design notes and handoff
@@ -95,6 +96,7 @@ There is no test framework yet, only Node scripts:
 
 ```sh
 node tests/rep_test2.js ./voice-scroll/content.js
+node tests/missed_words_test.js ./voice-scroll/content.js
 npm i jsdom && node tests/toolbar_modes_test.js ./voice-scroll/content.js
 ```
 

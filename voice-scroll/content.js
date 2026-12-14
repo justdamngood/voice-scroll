@@ -141,7 +141,7 @@
         const sim = wordSim(heard[i - 1], stream[j0 + j - 1].w);
         const diag = prev[j - 1] + (sim > 0 ? wt[i - 1] * sim : -0.4 * wt[i - 1]);
         const extraHeard = prev[j] - 0.4 * wt[i - 1];   // a word heard that isn't in the lyrics
-        const missedWord = cur[j - 1] - 0.08;            // a lyric word it didn't hear
+        const missedWord = cur[j - 1] - CFG.missPenalty;  // a lyric word it didn't hear
         cur[j] = Math.max(0, diag, extraHeard, missedWord);
         if (sim > 0 && diag > 0 && diag >= cur[j] - 1e-9) {
           // alignment ends with a real match here; unmatched newer words count against it
@@ -176,11 +176,15 @@
     undoMs: 8000,        // after a big jump, allow going back to where we were for this long
     guessCap: 2,         // the soft guess never runs more than this many lines ahead
     speechGap: 1.2,      // words closer together than this (s) count as singing; sparse words don't
+    missPenalty: 0.05,   // alignment cost of a lyric word that wasn't heard
+    instantRaw: 0.7,     // a 1-2 line step with at least this match moves at once
+    gapMinHits: 3,       // gap-tolerant step: at least this many distinctive words of the next line heard, in order
+    gapPrecision: 0.7,   // ...and at least this share of the distinctive words heard since the last move belong to it
     silentWeight: 0.25,  // time with no singing (solos, intros) widens the search only a little
   };
 
   class Tracker {
-    constructor(song, threshold = 0.45) {
+    constructor(song, threshold = 0.4) {
       this.lyrics = song.lyrics;
       this.order = song.order;
       const st = buildStream(song.lyrics, song.order);
@@ -214,6 +218,33 @@
 
     isLost(now) {
       return this.sung > CFG.lostSung;
+    }
+
+    // Distinctive (non-filler) words in order: how many of `ws` can be matched, in order, inside `lineWords`.
+    static orderedHits(ws, lineWords) {
+      let at = -1, hits = 0;
+      for (const w of ws) {
+        if (STOP.has(w)) continue;
+        for (let k = at + 1; k < lineWords.length; k++) if (wordSim(w, lineWords[k]) >= 0.8) { at = k; hits++; break; }
+      }
+      return hits;
+    }
+
+    // Returns the line (cur+1 or cur+2) that the words heard since the last move fit clearly best, or -1.
+    // Words that belong to the current line (its tail, still being sung) are set aside first.
+    gapStep(words) {
+      const fresh = words.slice(-Math.min(this.wordsSince, 12));
+      const curW = this.lineAt(this.cur).words;
+      const left = fresh.filter(w => !STOP.has(w) && !curW.some(cw => wordSim(w, cw) >= 0.8));
+      if (left.length < CFG.gapMinHits) return -1;
+      let best = -1, bestHits = 0;
+      for (let p = this.cur + 1; p <= this.cur + 2 && p < this.order.length; p++) {
+        const lw = this.lineAt(p).words;
+        const hits = Tracker.orderedHits(left, lw);
+        const need = Math.min(CFG.gapMinHits, Math.max(2, lw.filter(w => !STOP.has(w)).length - 1));
+        if (hits >= need && hits / left.length >= CFG.gapPrecision && hits > bestHits) { best = p; bestHits = hits; }
+      }
+      return best;
     }
 
     // words: everything recognised in the current recognition session (normalized)
@@ -259,6 +290,24 @@
           this.prevLen = keepLen; this.lastWordT = keepWordT;
           this.lastKey = key;
           return { move: p, back: false, lost: false };
+        }
+      }
+      // Gaps: a recognizer often misses words in the middle of a line. If the distinctive words heard since the last
+      // move fit the next line (or the one after) in order, clearly better than the current line, step there even
+      // though the strict alignment below would call it too weak.
+      if (this.cur >= 0 && newWord && this.wordsSince >= CFG.gapMinHits) {
+        const g = this.gapStep(words);
+        if (g > this.cur) {
+          const el = (now - this.lastMoveT) / 1000;
+          const dist = g - this.cur;
+          if (el > 0.8 && el < 12) { const per = el / dist; this.secPerLine = Math.min(12, Math.max(1.5, 0.7 * this.secPerLine + 0.3 * per)); }
+          this.undo = null;
+          this.cur = g;
+          const keepLen = this.prevLen, keepWordT = this.lastWordT;
+          this.reset(now);
+          this.prevLen = keepLen; this.lastWordT = keepWordT;
+          this.lastKey = key;
+          return { move: g, back: false, lost: false };
         }
       }
       const cands = [];
@@ -307,7 +356,7 @@
       // Small steps: strong match moves at once, weaker needs a second confirmation.
       // Big jumps / undo / recovery: need a good match confirmed by a later word.
       const minRaw = (lost || best.far) ? 0.7 : small ? this.threshold : 0.6;
-      const instant = small && best.raw >= 0.7;
+      const instant = small && best.raw >= CFG.instantRaw;
       if (best.raw < minRaw) { this.pending = null; return { lost }; }
 
       if (!instant) {
@@ -357,7 +406,7 @@
   const state = {
     running: false, rec: null, pre: null, lines: [], song: null, tracker: null,
     lang: store.get('ugvf-lang', 'en-US'),
-    threshold: +store.get('ugvf-thr', 0.45),
+    threshold: +store.get('ugvf-thr', 0.4),
     topPct: +store.get('ugvf-top', 25),
     lastGuess: -1,
     prevPos: null,
@@ -757,6 +806,19 @@
     render();
   }
 
+  // On start, scroll the page up past the song title, band, views and so on, so the first line of the tab sits right
+  // under UG's compact (pinned) toolbar. Only when we're still above that point (never scrolls back up mid-song).
+  function scrollToTabStart() {
+    const pre = findTabEl();
+    if (!pre) return;
+    const target = () => Math.max(0, window.scrollY + pre.getBoundingClientRect().top - stickyOffset() - 6);
+    if (window.scrollY >= target() - 8) return;
+    smoothScrollTo(target(), 650, () => {
+      const fix = target();   // the pinned toolbar has appeared by now, so its real height is known
+      if (Math.abs(fix - window.scrollY) > 8) smoothScrollTo(fix, 300);
+    });
+  }
+
   function start() {
     state.msg = null;
     if (!SR) { state.msg = 'Needs Chrome or Edge (speech recognition)'; render(); return; }
@@ -773,6 +835,7 @@
     state.prevPos = keep >= 0 ? keep : null;
     sp.carry = []; sp.words = []; sp.fails = 0;
     sp.restartFromPos = state.tracker.cur;
+    if (keep < 0) scrollToTabStart();   // fresh start: lyrics right under the compact toolbar
     beginSession();
     placeMarkers();
     render();

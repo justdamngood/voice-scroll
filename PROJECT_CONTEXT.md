@@ -74,6 +74,12 @@ Issues: #1 (floating panel), #2 (repeated lines), #3 (Voice scroll mode).
 Later fixes (issues #4-#6): in the My tempo layout the mode button is only a grey circle with an arrow, so our "Scroll type" label is a sibling after it (not inside); UG rebuilds the toolbar when the mode changes, so every update re-checks each mounted bar (layout kind, mode button) and rebuilds/re-places Voice scroll + cog right after UG's Play/Autoscroll; UG's own check mark is hidden while Voice scroll is on and restored afterwards; if UG leaves its menu open after a pick we close it.
 Verified live (14 Dec, Claude in Chrome on Andrii's Chrome): default Voice scroll, menu order/colours, switching to My tempo and back on a normal song and on one without an original. Not tested live: actually singing / scrolling.
 
+## Changes in 0.5.3 (rollback point = branch `release-0.5.2`, i.e. v0.5.2)
+1. **Missed words**: cheaper alignment cost for lyric words the recognizer didn't hear (`CFG.missPenalty` 0.08 -> 0.05) and a gap-tolerant step (`Tracker.gapStep`): if the distinctive words heard since the last move (minus words that belong to the current line) fit the next line, or the one after, in order (`CFG.gapMinHits` 3, `CFG.gapPrecision` 0.7), it moves there. Tuned on synthetic made-up lyrics (`tests/missed_words_test.js`): with only half the distinctive words heard, right-line rate 88% -> 92%; with 40%, 69% -> 79%. Lower penalties cost more overshoot on very repetitive text, so it was kept moderate. Real singing still needs testing.
+2. **Default Match confidence** 0.45 -> 0.40 (one slider step left; the slider runs 0.25-0.75 in 0.05 steps). Only affects installs that never moved the slider (saved value wins).
+3. **Scroll on start**: pressing Voice scroll on a fresh start scrolls the page so the first line of the tab sits right under UG's compact pinned toolbar (title/band/views scroll away). Not when resuming mid-song.
+To roll back to 0.5.2: `git checkout release-0.5.2 -- voice-scroll` (then reload the extension), or reset main to that branch.
+
 ## Working style notes for the next model
 - Andrii is a product manager (ex-engineer). He wants honest answers: say clearly what isn't known, and keep facts apart from guesses.
 - He batches fixes into numbered versions (0.5.0 → 0.5.1 → next 0.5.2) and wants an unpacked folder plus a store zip for each one.
