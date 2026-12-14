@@ -4,7 +4,7 @@
 
 Voice Scroll is a free Chrome extension (Manifest V3) that listens to you sing, works out which lyric line you're on, and smoothly scrolls the [Ultimate Guitar](https://tabs.ultimate-guitar.com/) chords page to keep that line in view.
 
-> Status: **v0.5.3**, pre-release. Chrome Web Store listing is planned (first unlisted, then public).
+> Status: **v0.5.3**, pre-release.
 
 ## Features
 
@@ -29,15 +29,9 @@ Voice Scroll is a free Chrome extension (Manifest V3) that listens to you sing, 
 
 Language: choose your singing language in the panel. The Ukrainian and Russian section words (куплет, приспів, припев and others) are recognised alongside English ones.
 
-Browser: Chrome, or another Chromium browser that provides the Web Speech API. *(Guess: other Chromium browsers are untested.)*
+Browser: Chrome, or another Chromium browser that provides the Web Speech API.
 
-## Install
-
-### From the Chrome Web Store
-
-> **TODO:** add the link once published: `https://chromewebstore.google.com/detail/<EXTENSION-ID>`
-
-### Load unpacked (for testing or development)
+## Install (load unpacked)
 
 1. Download or clone this repository.
 2. Open `chrome://extensions` and turn on **Developer mode**.
@@ -62,13 +56,9 @@ Tips:
 
 - **Extension permissions:** none. The manifest requests no `permissions` or host permissions. It only runs a content script on `tabs.ultimate-guitar.com`.
 - **Microphone:** used only while you have listening switched on. Chrome asks for your permission and shows its mic indicator.
-- **Speech recognition:** the extension uses Chrome's built-in Web Speech API. In Chrome this is typically processed by Google's speech service, so your audio is sent to Google under Chrome's own terms. Voice Scroll itself does not record, store or transmit audio or transcripts, and it has no servers or analytics. *(Check this wording against the current Chrome behaviour before publishing.)*
+- **Speech recognition:** the extension uses Chrome's built-in Web Speech API. In Chrome this is typically processed by Google's speech service, so your audio is sent to Google under Chrome's own terms. Voice Scroll itself does not record, store or transmit audio or transcripts, and it has no servers or analytics.
 - **Stored data:** only your settings (language, confidence, spacing, panel open state), in the page's `localStorage`.
 - **Privacy policy:** https://justdamngood.github.io/voice-scroll/ (source in `docs/`).
-
-## Support the project
-
-Voice Scroll is free and always will be. If it helps your playing and you'd like to say thanks, you can optionally chip in: **`TODO: add donation link (or delete this section)`**
 
 ## Development
 
@@ -102,7 +92,6 @@ npm i jsdom && node tests/toolbar_modes_test.js ./voice-scroll/content.js
 
 ### Known issues
 
-- Identical repeated lyric lines now advance (fixed in 0.5.2); `tests/rep_test2.js` shows the sequence.
 - UG changes its page structure from time to time. Detection uses text and structure instead of CSS class names, but breakage is still possible.
 
 ### Packaging for the Web Store
@@ -112,7 +101,3 @@ Zip the contents of `voice-scroll/` so `manifest.json` is at the zip root.
 ## Disclaimer
 
 Voice Scroll is an independent project and is not affiliated with or endorsed by Ultimate Guitar. "Ultimate Guitar" is a trademark of its owner.
-
-## License
-
-`TODO: choose a license (e.g. MIT) and add a LICENSE file.`
