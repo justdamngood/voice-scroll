@@ -85,5 +85,5 @@ To roll back to 0.5.2: `git checkout release-0.5.2 -- voice-scroll` (then reload
 - He batches fixes into numbered versions (0.5.0 → 0.5.1 → next 0.5.2) and wants an unpacked folder plus a store zip for each one.
 - Keep UG's DOM untouched apart from the toolbar button swap. Don't rely on UG's hashed class names.
 
-## Changes in 0.5.4
-- Signed-out UG shows Autoscroll + Speed with no mode menu. In that layout UG's Autoscroll and Speed now stay visible next to Voice scroll and the cog (0.5.3 hid them). Issue #7. Test: `tests/toolbar_modes_test.js`.
+## Changes in 0.5.4 / 0.5.5
+- Signed-out UG shows Autoscroll + Speed with no mode menu. 0.5.4 showed them beside Voice scroll (two yellow buttons). 0.5.5 (final): Voice scroll and the cog replace UG's Autoscroll and Speed in that layout. Issue #7. Test: `tests/toolbar_modes_test.js`.
