@@ -54,13 +54,13 @@
     <p>Voice Scroll listens to you sing and scrolls the <span class="chord">Ultimate Guitar</span> chords page to the line you are on. It has no servers, no accounts and no analytics. It does not collect, store or send your personal data.</p>
 
     <span class="sec">[What the extension does with your voice]</span>
-    <p>Only while you have listening switched on, the extension uses your microphone (Chrome asks for your permission first and shows its microphone indicator). Speech is turned into text by the <span class="chord">Web Speech API</span> built into Chrome. In Chrome, this is typically handled by Google's speech service, so your audio may be sent to Google under Chrome's and Google's own terms. Voice Scroll itself does not record, save or transmit audio or transcripts. The recognised words are compared with the lyrics on the page, inside your browser, and then discarded.</p>
+    <p>Only while you have listening switched on, the extension uses your microphone. The first time, Chrome asks whether to allow microphone access for the Ultimate Guitar site, and it shows its microphone indicator while the microphone is in use. If you decline, the extension cannot hear you and does nothing. Speech is turned into text by the <span class="chord">Web Speech API</span> built into Chrome. In Chrome, this is typically handled by Google's speech service, so your audio may be sent to Google under Chrome's and Google's own terms. Voice Scroll itself does not record, save or transmit audio or transcripts. The recognised words are compared with the lyrics on the page, inside your browser, and then discarded.</p>
 
     <span class="sec">[What is stored]</span>
     <p>Only your settings (singing language, match confidence, spacing above the current line, and whether the panel is open). They are kept in the page's local storage in your browser and never leave your device.</p>
 
     <span class="sec">[Permissions]</span>
-    <p>The extension requests no browser permissions. It runs only on <span class="chord">tabs.ultimate-guitar.com</span>. It reads the lyrics shown on that page to follow your singing, and it only adds its own buttons to the toolbar.</p>
+    <p><b>Microphone:</b> requested through Chrome's standard prompt, only when you start listening, and you can turn it off at any time in Chrome's site settings. <b>Browser permissions:</b> the extension asks for no additional browser permissions at install (no access to your browsing history, tabs, bookmarks or other sites). It runs only on <span class="chord">tabs.ultimate-guitar.com</span>. It reads the lyrics shown on that page to follow your singing, and it only adds its own buttons to the toolbar.</p>
 
     <span class="sec">[What we do not do]</span>
     <p>No advertising. No tracking. No selling or sharing of data. No remote code.</p>
