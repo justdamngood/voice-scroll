@@ -1666,16 +1666,19 @@
     return vis.find(b => b.pinned) || vis[0] || mount.bars.find(b => !b.pinned) || mount.bars[0] || null;
   }
 
+  const TRAY_GAP = '8px';   // space between the open panel and the lines above and below it
+
   function applyBarState(b, open, animate) {
     setBarOpenLook(b, open);
     if (open) {
       b.bar.style.borderBottom = 'none';
       b.trayEl.style.borderBottom = b.border;
-      b.trayEl.style.paddingBottom = b.padB;
+      b.trayEl.style.paddingTop = TRAY_GAP;       // same gap above the panel as below it
+      b.trayEl.style.paddingBottom = TRAY_GAP;
     } else {
       const done = () => {
         if (openFor(b) && mount.active === b) return;
-        b.bar.style.borderBottom = b.barBorderInline; b.trayEl.style.borderBottom = 'none'; b.trayEl.style.paddingBottom = '0';
+        b.bar.style.borderBottom = b.barBorderInline; b.trayEl.style.borderBottom = 'none'; b.trayEl.style.paddingBottom = '0'; b.trayEl.style.paddingTop = '0';
       };
       animate ? setTimeout(done, 360) : done();
     }
