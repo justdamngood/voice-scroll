@@ -1508,6 +1508,7 @@
     if (!on && state.running) stop();
     if (!on) restoreMenuSelection();
     for (const b of mount.bars) applyBarMode(b);
+    syncVoiceClass();
     placeMarkers();
     render();
   }
@@ -1914,6 +1915,26 @@
       }
     }, 0);
   }, true);
+
+  // While Voice scroll is selected, UG's own line highlight (left over from its video/autoscroll modes) is hidden: only our
+  // highlight shows. Done in CSS, so it needs no knowledge of UG's class names and UG's own state is left untouched; the
+  // highlight is back as soon as another mode is selected. Chord badges (data-name) keep their look.
+  const hideUgStyle = document.createElement('style');
+  hideUgStyle.setAttribute('data-ugvf', 'style');
+  hideUgStyle.textContent = 'html.ugvf-voice pre[data-ugvf-tab] span:not([data-name]):not([data-name] *) ' +
+    '{ background: none !important; background-color: transparent !important; box-shadow: none !important; }';
+  (document.head || document.documentElement).appendChild(hideUgStyle);
+  let lastVoiceCls = null;
+  function syncVoiceClass() {
+    const on = voiceSelected();
+    const tab = findTabEl();
+    if (tab && !tab.hasAttribute('data-ugvf-tab')) tab.setAttribute('data-ugvf-tab', '');
+    if (on === lastVoiceCls) return;
+    lastVoiceCls = on;
+    document.documentElement.classList.toggle('ugvf-voice', on);
+  }
+  setInterval(syncVoiceClass, 500);
+  syncVoiceClass();
 
   document.addEventListener('keydown', e => {
     if (e.altKey && (e.key === 's' || e.key === 'S' || e.code === 'KeyS')) {
