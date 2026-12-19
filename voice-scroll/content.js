@@ -754,9 +754,18 @@
     render();
   }
 
+  // True while Voice scroll is the selected scroll mode (or UG has no mode menu: signed-out). Then UG must not get
+  // space presses or clicks on lyric lines, because it would use them to play its song video.
+  function voiceSelected() {
+    if (!mount.bars.length) return false;
+    const hasModeMenu = mount.bars.some(b => b.modeBtn && b.modeBtn.isConnected);
+    return voiceOn || !hasModeMenu;
+  }
+
   // Click a lyric line to re-sync (the only way to go back, apart from undoing a wrong jump).
+  // While Voice scroll is selected this click is always ours (running or not) and never reaches UG's video.
   document.addEventListener('click', e => {
-    if (!(state.running || trayVisibleOpen())) return;
+    if (!(state.running || trayVisibleOpen() || voiceSelected())) return;
     if (!state.pre || !state.pre.contains(e.target)) { if (!(findTabEl() && findTabEl().contains(e.target))) return; }
     if (!state.tracker && !ensureIndex()) return;
     const t = state.tracker;
@@ -775,7 +784,15 @@
       const cost = p >= t.cur ? p - t.cur : (t.cur - p) + 0.5;
       if (cost < bestCost) { bestCost = cost; bestP = p; }
     });
-    if (bestP >= 0) { t.setPos(bestP, performance.now()); sp.restartFromPos = bestP; goTo(bestP); }
+    if (bestP >= 0) {
+      // UG treats a click on a lyric line as "play the video from here" on songs that have one.
+      // We've taken this click for re-sync, so keep it from reaching UG's own handler.
+      e.stopPropagation(); e.preventDefault();
+      t.setPos(bestP, performance.now()); sp.restartFromPos = bestP; goTo(bestP);
+      // UG's lyric lines are buttons and take focus when clicked; give it back so the next space press isn't theirs.
+      const ae = document.activeElement, tab = findTabEl();
+      if (ae && ae !== document.body && tab && tab.contains(ae)) ae.blur();
+    }
   }, true);
 
   // --- speech ----------------------------------------------------------------
