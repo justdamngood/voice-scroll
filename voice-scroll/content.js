@@ -181,6 +181,8 @@
     gapMinHits: 3,       // gap-tolerant step: at least this many distinctive words of the next line heard, in order
     gapPrecision: 0.7,   // ...and at least this share of the distinctive words heard since the last move belong to it
     silentWeight: 0.25,  // time with no singing (solos, intros) widens the search only a little
+    gapBehindMax: 0.6,   // no 2-line gap step while the recent words still fit a line at or just behind the current one this well
+    backLines: 3,        // look-behind / nearest-copy check reaches at most this many lines behind the current line
     stepMargin: 0.2,     // a 2-line step must beat both the current line and the skipped line by this much
   };
 
@@ -248,6 +250,16 @@
       return best;
     }
 
+    // Best fit for the recent words among the few lines just behind the current one (optionally including it).
+    behindBest(heard, includeCur) {
+      if (this.cur < 1) return null;
+      const lo = Math.max(0, this.cur - CFG.backLines), hi = includeCur ? this.cur : this.cur - 1;
+      const sc = alignScores(heard, this.stream, this.starts[lo], this.starts[hi + 1]);
+      let best = null;
+      sc.forEach((raw, p) => { if (p >= lo && p <= hi && (!best || raw > best.raw || (raw === best.raw && p > best.p))) best = { p, raw }; });
+      return best;
+    }
+
     // words: everything recognised in the current recognition session (normalized)
     onWords(words, now) {
       // Count singing time: only time during which new words keep arriving.
@@ -297,7 +309,11 @@
       // move fit the next line (or the one after) in order, clearly better than the current line, step there even
       // though the strict alignment below would call it too weak.
       if (this.cur >= 0 && newWord && this.wordsSince >= CFG.gapMinHits) {
-        const g = this.gapStep(words);
+        let g = this.gapStep(words);
+        if (g - this.cur === 2) {   // skipping a line: not while your words still fit the current line or just behind it
+          const bh = this.behindBest(heard, true);
+          if (bh && bh.raw >= CFG.gapBehindMax) g = -1;
+        }
         if (g > this.cur) {
           const el = (now - this.lastMoveT) / 1000;
           const dist = g - this.cur;
@@ -353,6 +369,15 @@
         this.pending = null; return { lost };
       }
       if (!best || best.p === this.cur || best.s < this.threshold) { this.pending = null; return { lost }; }
+
+      // A far jump (or a whole-song search result) loses to a line you are still on or just passed: that is the nearest
+      // copy of what you are singing, and it is probably an identical line in a later verse or chorus.
+      if (!best.back && best.p - this.cur > CFG.backLines && (best.far || lost)) {
+        const bh = this.behindBest(heard, true);
+        if (bh && bh.raw >= best.raw - 0.05) {
+          this.pending = null; return { lost };
+        }
+      }
 
       const dist = best.p - this.cur;
       const small = dist >= 1 && dist <= 2 && !best.back;
