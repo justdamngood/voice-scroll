@@ -16,12 +16,19 @@
   const STOP = new Set(('the a an and or but to of in on at for is it i you me my your we he she they ' +
     'oh ooh yeah la na hey so be do im its dont are was і й я ти ми ви він вона та в у на не що як з до а но и').split(' '));
 
+  // Sung sounds that Chrome spells in many ways (oh, o, ooh, whoa, ah, uh, mm ...): all count as one word, "oh".
+  const OH_RE = /^(o+h*|oh+|aa?h+|uh+|woa+h*|whoa+|woo+|mm+|hmm+)$/;
+  // A line made only of such sounds (or la, na, yeah, hey) can't be matched word by word.
+  const VOCAL_RE = /^(o+h*|oh+|aa?h+|uh+|woa+h*|whoa+|woo+|mm+|hmm+|la+|na+|yeah|yea|hey)$/;
+  const isVocalWord = w => VOCAL_RE.test(w);
+
   function normalize(s) {
     return s.toLowerCase()
       .replace(/[’'`]/g, '')
       .replace(/[^\p{L}\p{N} ]+/gu, ' ')
       .split(/\s+/)
-      .filter(Boolean);
+      .filter(Boolean)
+      .map(w => OH_RE.test(w) ? 'oh' : w);
   }
 
   // "[Chorus]", "[Verse 2]", "Chorus x2", "(Chorus)", "Chorus:" -> { key, base, times }
@@ -181,6 +188,9 @@
     gapMinHits: 3,       // gap-tolerant step: at least this many distinctive words of the next line heard, in order
     gapPrecision: 0.7,   // ...and at least this share of the distinctive words heard since the last move belong to it
     silentWeight: 0.25,  // time with no singing (solos, intros) widens the search only a little
+    vocalWait: 1.3,      // finished line followed by a vocal line ("oh oh oh"): step into it after this much quiet (s)...
+    vocalWaitPace: 0.35, // ...or this share of a line's usual duration, whichever is longer
+    vocalTwin: 1.6,      // identical line coming back after a vocal line: step once this many line-lengths of new words are heard
     backRaw: 0.75,       // step back only if the recent words fit a line behind this well...
     backCurMax: 0.35,    // ...and the current line hardly at all...
     backFwdMax: 0.5,     // ...and nothing ahead fits well...
@@ -199,6 +209,7 @@
       this.stream = st.stream;
       this.starts = st.starts;
       this.threshold = threshold;
+      this.vocal = song.lyrics.map(l => l.words.length > 0 && l.words.every(isVocalWord));
       this.cur = -1;
       this.secPerLine = 4;
       this.reset(0);
@@ -210,6 +221,7 @@
       this.lastWordT = null;
       this.prevLen = 0;
       this.wordsSince = 0;      // new words heard since the last move (for identical repeated lines)
+      this.endHeardT = null;    // when the last distinctive word of the current line was heard (for vocal lines after it)
       this.pending = null;
       this.lastKey = '';
     }
@@ -291,6 +303,30 @@
       return { move: ev.p, back: true, lost: false };
     }
 
+    isVocalPos(p) { return p >= 0 && p < this.order.length && this.vocal[this.order[p]]; }
+
+    // Step to p without a word match (vocal lines): same bookkeeping as any move.
+    moveTo(p, now, key) {
+      this.undo = null;
+      this.cur = p;
+      const keepLen = this.prevLen, keepWordT = this.lastWordT;
+      this.reset(now);
+      this.prevLen = keepLen; this.lastWordT = keepWordT;
+      this.lastKey = key || '';
+      return { move: p, back: false, lost: false };
+    }
+
+    // Called a couple of times a second, also when no words arrive: a vocal line ("oh oh oh") is often not recognised
+    // at all, so after a finished line the tracker steps into it by time. Vocal lines chain the same way.
+    tick(now) {
+      if (this.cur < 0 || this.cur + 1 >= this.order.length || !this.isVocalPos(this.cur + 1)) return null;
+      const wait = Math.max(CFG.vocalWait, CFG.vocalWaitPace * this.secPerLine) * 1000;
+      if (!this.isVocalPos(this.cur)) {
+        if (this.endHeardT == null || now - this.endHeardT < wait) return null;   // current line not finished yet
+      } else if (now - this.lastMoveT < Math.max(wait, 0.9 * this.secPerLine * 1000)) return null;
+      return this.moveTo(this.cur + 1, now, '');
+    }
+
     // words: everything recognised in the current recognition session (normalized)
     onWords(words, now) {
       const r = this.onWordsFwd(words, now);
@@ -315,6 +351,16 @@
 
       const heard = words.slice(-CFG.heardWindow);
       const key = heard.join(' ');
+      if (newWord && this.cur >= 0 && !this.isVocalPos(this.cur)) {
+        // remember when the line was finished: its last distinctive word heard again among the latest words
+        const lw = this.lineAt(this.cur).words;
+        let lastD = null; for (let k = lw.length - 1; k >= 0; k--) if (!STOP.has(lw[k])) { lastD = lw[k]; break; }
+        if (lastD && heard.slice(-3).some(h => wordSim(h, lastD) >= 0.8)) this.endHeardT = now;
+        // a vocal sound heard after a finished line, with a vocal line next: that is the vocal line
+        else if (this.endHeardT != null && this.isVocalPos(this.cur + 1) && isVocalWord(heard[heard.length - 1])) {
+          return this.moveTo(this.cur + 1, now, key);
+        }
+      }
       if (heard.length < 2 || key === this.lastKey) return null;
       this.lastKey = key;
 
@@ -324,12 +370,16 @@
       // Identical repeated lines: the alignment scores the current and the next line exactly the same, so
       // the normal search can never prefer the next one. Once about a full line of new words has been
       // sung since the last move, and the next line has the same words, step to it.
-      if (this.cur >= 0 && this.cur + 1 < n && newWord) {
-        const a = this.lineAt(this.cur).words, b = this.lineAt(this.cur + 1).words;
+      // The same applies when only vocal lines sit between the two copies, but then the copy has to be sung in full.
+      let twin = this.cur + 1;
+      while (twin < n - 1 && twin <= this.cur + 3 && this.isVocalPos(twin) && !this.isVocalPos(this.cur)) twin++;
+      const viaVocal = twin > this.cur + 1;
+      if (this.cur >= 0 && twin < n && newWord) {
+        const a = this.lineAt(this.cur).words, b = this.lineAt(twin).words;
         if (a.length >= 3 && a.length === b.length && a.every((w, i) => w === b[i]) &&
-            this.wordsSince >= Math.ceil(0.85 * a.length) && this.sung >= 0.4 * this.secPerLine &&
+            this.wordsSince >= Math.ceil((viaVocal ? CFG.vocalTwin : 0.85) * a.length) && this.sung >= 0.4 * this.secPerLine &&
             lineHit(heard, b)) {
-          const p = this.cur + 1;
+          const p = twin;
           const el = (now - this.lastMoveT) / 1000;
           if (el > 0.8 && el < 12) this.secPerLine = Math.min(12, Math.max(1.5, 0.7 * this.secPerLine + 0.3 * el));
           this.undo = null;
@@ -460,7 +510,7 @@
   }
 
   if (typeof window === 'undefined') {
-    module.exports = { normalize, parseLabel, isLyricLine, buildSong, scoreLine, alignScores, buildStream, Tracker, CFG };
+    module.exports = { normalize, isVocalWord, parseLabel, isLyricLine, buildSong, scoreLine, alignScores, buildStream, Tracker, CFG };
     return;
   }
 
@@ -872,6 +922,16 @@
     }
     maybeLineRestart(t, words);
   }
+
+  // Vocal lines ("oh oh oh") are often not recognised at all: step into them by time after a finished line.
+  setInterval(() => {
+    const t = state.tracker;
+    if (!state.running || state.away || !t) return;
+    const r = t.tick(performance.now());
+    if (!r || r.move == null) return;
+    goTo(r.move);
+    render();
+  }, 400);
 
   function resetToStart() {
     if (!state.tracker && !ensureIndex()) return;
