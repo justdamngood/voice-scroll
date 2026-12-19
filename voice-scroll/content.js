@@ -1269,12 +1269,12 @@
     ui.ln.textContent = n ? `Line ${t && t.cur >= 0 ? t.cur + 1 : '–'} of ${n}` : 'Line –';
     ui.rst.disabled = !(t && t.cur >= 0);
     ui.btn.innerHTML = state.running ? `${ICON_STOP}Stop` : `${ICON_PLAY}Start`;
-    ui.btn.title = state.running ? 'Stop listening (Alt+S)' : 'Start listening and scrolling (Alt+S)';
+    ui.btn.title = state.running ? 'Stop listening (space bar)' : 'Start listening and scrolling (space bar)';
     const iconInner = /<svg[^>]*>([\s\S]*)<\/svg>/.exec(state.running ? ICON_STOP : ICON_PLAY)[1];
     for (const b of mount.bars) {
       b.dot.style.display = live ? 'inline-block' : 'none';
       if (b.icon.innerHTML !== iconInner) b.icon.innerHTML = iconInner;
-      b.smart.title = state.running ? 'Stop listening (Alt+S)' : 'Start listening and scrolling (Alt+S)';
+      b.smart.title = state.running ? 'Stop listening (space bar)' : 'Start listening and scrolling (space bar)';
     }
   }
 
@@ -1879,7 +1879,7 @@
     if (e.key !== ' ' && e.code !== 'Space') return false;
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return false;
     const t = e.target;
-    const own = t && t.nodeType === 1 && t.closest('[data-ugvf]:not([data-ugvf=debuglog])');
+    const own = t && t.nodeType === 1 && t.closest('[data-ugvf]');
     const tab = findTabEl();
     const inTab = t && t.nodeType === 1 && tab && tab.contains(t);     // UG's lyric lines are role=button spans: still ours
     if (!own && !inTab && t && t.nodeType === 1 && (t.isContentEditable || t.closest(SPACE_SKIP))) return false;
@@ -1938,11 +1938,4 @@
   }
   setInterval(syncVoiceClass, 500);
   syncVoiceClass();
-
-  document.addEventListener('keydown', e => {
-    if (e.altKey && (e.key === 's' || e.key === 'S' || e.code === 'KeyS')) {
-      e.preventDefault();
-      state.running ? stop() : start();
-    }
-  });
 })();

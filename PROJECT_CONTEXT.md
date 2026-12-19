@@ -32,7 +32,7 @@ On Andrii's Mac the working copy is at `~/Downloads/voice-scroll-0.5.0/voice-scr
    - Gliding scroll: 1 line ≈ 1.8 s, faster for bigger jumps (max 7.5×, at least 450 ms).
    - Speech: `continuous` plus interim results. It restarts in the breath after every 4th line, has a 12 s watchdog, retries with growing delays,
      and carries the last 8 words across restarts. The mic goes off when the tab is hidden and comes back if it was listening.
-   - Shortcut: Alt+S. Clicking a lyric line re-syncs to it. ↺ goes back to the song start.
+   - Shortcut: space bar (Voice scroll mode only). Clicking a lyric line re-syncs to it. ↺ goes back to the song start.
    - Settings are saved in localStorage: `ugvf-lang`, `ugvf-thr`, `ugvf-top` (space above the current line, in %), `ugvf-open`.
 3. **UI**
    - A shadow-DOM panel (the "tray" or "widget") sits under UG's toolbar. If no toolbar is found it's a floating panel.
