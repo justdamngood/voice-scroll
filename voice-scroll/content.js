@@ -787,8 +787,10 @@
   // keeps its context. When you leave the tab it stops (mic off) and resumes when
   // you come back — only if you had started it.
 
-  const RESTART_EVERY_LINES = 4;
-  const WATCHDOG_MS = 12000;
+  const RESTART_EVERY_LINES = 16;   // restart in a breath after this many lines, or after RESTART_MAX_MS, whichever comes first
+  const RESTART_MAX_MS = 59000;
+  const RESTART_HARD_MS = 75000;    // no breath found by then: restart anyway
+  const WATCHDOG_MS = 6000;
   const CARRY_WORDS = 8;
 
   const sp = {
@@ -885,15 +887,17 @@
     if (now - sp.lastResultT > WATCHDOG_MS && now - sp.sessionStart > WATCHDOG_MS) restartSession();
   }, 1000);
 
-  // In the breath after the last word of every 4th line, restart the session.
+  // In the breath after the last word of a line, once 16 lines or 59 s have passed, restart the session.
   function maybeLineRestart(t, words) {
     if (t.cur < 0) return;
-    if (t.cur - sp.restartFromPos < RESTART_EVERY_LINES) return;
+    const age = performance.now() - sp.sessionStart;
+    const due = t.cur - sp.restartFromPos >= RESTART_EVERY_LINES || age >= RESTART_MAX_MS;
+    if (!due) return;
     const lw = t.lineAt(t.cur).words;
     const last = lw[lw.length - 1], heardLast = words[words.length - 1];
     if (!last || !heardLast) return;
     const hit = STOP.has(last) ? heardLast === last : wordSim(heardLast, last) >= 0.6;
-    if (!hit) return;
+    if (!hit && age < RESTART_HARD_MS) return;
     const now = performance.now();
     if (now - sp.lastLineRestartT < 8000) return;
     sp.lastLineRestartT = now;
