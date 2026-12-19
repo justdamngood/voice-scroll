@@ -181,6 +181,11 @@
     gapMinHits: 3,       // gap-tolerant step: at least this many distinctive words of the next line heard, in order
     gapPrecision: 0.7,   // ...and at least this share of the distinctive words heard since the last move belong to it
     silentWeight: 0.25,  // time with no singing (solos, intros) widens the search only a little
+    backRaw: 0.75,       // step back only if the recent words fit a line behind this well...
+    backCurMax: 0.35,    // ...and the current line hardly at all...
+    backFwdMax: 0.5,     // ...and nothing ahead fits well...
+    backMs: 3000,        // ...for at least this long...
+    backWords: 3,        // ...with at least this many different distinctive words
     gapBehindMax: 0.6,   // no 2-line gap step while the recent words still fit a line at or just behind the current one this well
     backLines: 3,        // look-behind / nearest-copy check reaches at most this many lines behind the current line
     stepMargin: 0.2,     // a 2-line step must beat both the current line and the skipped line by this much
@@ -260,8 +265,39 @@
       return best;
     }
 
+    // Safety net for landing ahead of you: if for a few seconds your words clearly fit a line a few lines BEHIND
+    // the current one, and not the current line or anything ahead, step back to it. Never more than backLines back.
+    lookBehind(words, now, r) {
+      if (this.cur < 1 || r === null) { if (this.cur < 1) this.backEv = null; return null; }
+      if (r.move != null) { this.backEv = null; return null; }
+      const heard = words.slice(-CFG.heardWindow);
+      const bh = this.behindBest(heard, false);
+      const ok = bh && bh.raw >= CFG.backRaw && (this.curRaw || 0) <= CFG.backCurMax && (this.fwdRaw || 0) < CFG.backFwdMax &&
+        lineHit(heard, this.lineAt(bh.p).words);
+      const e = this.backEv;
+      if (!ok) { if (e && ++e.miss > 2) this.backEv = null; return null; }
+      const w = heard[heard.length - 1];
+      if (e && Math.abs(e.p - bh.p) <= 1) { e.p = bh.p; e.miss = 0; if (!STOP.has(w)) e.words.add(w); }
+      else this.backEv = { p: bh.p, t0: now, miss: 0, words: new Set(STOP.has(w) ? [] : [w]) };
+      const ev = this.backEv;
+      if (now - ev.t0 < CFG.backMs || ev.words.size < CFG.backWords) return null;
+      this.backEv = null;
+      this.undo = null;
+      this.cur = ev.p;
+      const keepLen = this.prevLen, keepWordT = this.lastWordT;
+      this.reset(now);
+      this.prevLen = keepLen; this.lastWordT = keepWordT;
+      this.lastKey = heard.join(' ');
+      return { move: ev.p, back: true, lost: false };
+    }
+
     // words: everything recognised in the current recognition session (normalized)
     onWords(words, now) {
+      const r = this.onWordsFwd(words, now);
+      return this.lookBehind(words, now, r) || r;
+    }
+
+    onWordsFwd(words, now) {
       // Count singing time: only time during which new words keep arriving.
       if (words.length < this.prevLen) { this.prevLen = words.length; this.lastWordT = now; }
       let newWord = false;
