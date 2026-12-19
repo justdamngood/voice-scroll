@@ -181,6 +181,7 @@
     gapMinHits: 3,       // gap-tolerant step: at least this many distinctive words of the next line heard, in order
     gapPrecision: 0.7,   // ...and at least this share of the distinctive words heard since the last move belong to it
     silentWeight: 0.25,  // time with no singing (solos, intros) widens the search only a little
+    stepMargin: 0.2,     // a 2-line step must beat both the current line and the skipped line by this much
   };
 
   class Tracker {
@@ -345,6 +346,8 @@
         const s = raw * c.prior;
         if (!best || s > best.s) best = { ...c, s, raw };
       }
+      this.curRaw = scores.get(this.cur) || 0;
+      this.fwdRaw = best && best.p !== this.cur ? best.raw : 0;
       // Never move to a line none of your latest words belong to.
       if (best && best.p !== this.cur && !lineHit(heard, this.lineAt(best.p).words)) {
         this.pending = null; return { lost };
@@ -369,6 +372,14 @@
         this.pending.count++;
         this.pending.word = lastW;
         if (this.pending.count < 2) return { lost };
+      }
+
+      // Skipping a line needs a clear win over the line you are on and the one being skipped.
+      if (dist === 2 && !best.back && this.cur >= 0) {
+        const skipped = this.isVocalPos(this.cur + 1) ? 0 : (scores.get(this.cur + 1) || 0);
+        if (best.raw - Math.max(this.curRaw, skipped) < CFG.stepMargin) {
+          this.pending = null; return { lost };
+        }
       }
 
       // Move.
