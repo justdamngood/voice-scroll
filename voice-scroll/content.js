@@ -1859,6 +1859,39 @@
   setInterval(ensureMount, 2000);
   ensureMount();
 
+  // Space starts/stops only the scroll mode selected in UG's menu. UG's own handler (Autoscroll in My tempo, the video in
+  // Original song, even while Voice scroll is selected) is left alone in its own modes. While Voice scroll is selected
+  // (or UG has no mode menu: signed-out) we catch space first, in the capture phase, and UG never sees it.
+  const SPACE_SKIP = 'input,textarea,select,button,a,summary,[contenteditable],[role=button],[role=option],[role=slider],' +
+    '[role=spinbutton],[role=textbox],[role=listbox],[role=menuitem],[role=checkbox],[role=switch],[role=tab]';
+  // The whole press is taken, not just keydown: UG may act on keypress or keyup, and a focused button would otherwise
+  // "click" on keyup. Our own buttons (data-ugvf) count as the page here: space on them does the same as anywhere.
+  function spaceHandled(e) {
+    if (e.key !== ' ' && e.code !== 'Space') return false;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing) return false;
+    const t = e.target;
+    const own = t && t.nodeType === 1 && t.closest('[data-ugvf]:not([data-ugvf=debuglog])');
+    const tab = findTabEl();
+    const inTab = t && t.nodeType === 1 && tab && tab.contains(t);     // UG's lyric lines are role=button spans: still ours
+    if (!own && !inTab && t && t.nodeType === 1 && (t.isContentEditable || t.closest(SPACE_SKIP))) return false;
+    const hasModeMenu = mount.bars.some(b => b.modeBtn && b.modeBtn.isConnected);
+    if (hasModeMenu && !voiceOn) return false;      // UG's mode selected: UG handles space itself
+    if (!mount.bars.length) return false;           // our toolbar isn't on the page
+    return true;
+  }
+  ['keydown', 'keypress', 'keyup'].forEach(type => window.addEventListener(type, e => {
+    if (e.key === 'Enter' && e.target && e.target.nodeType === 1 && voiceSelected()) {
+      const tab = findTabEl();
+      if (tab && tab.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    }
+    const handled = spaceHandled(e);
+    if (!handled) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (type !== 'keydown' || e.repeat) return;
+    state.running ? stop() : start();
+  }, true));
+
   document.addEventListener('keydown', e => {
     if (e.altKey && (e.key === 's' || e.key === 'S' || e.code === 'KeyS')) {
       e.preventDefault();
