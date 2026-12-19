@@ -1892,6 +1892,24 @@
     state.running ? stop() : start();
   }, true));
 
+  // After a pick in UG's Scroll type dialog, UG hands focus back to the Scroll type button, and the next space press would
+  // reopen the dialog instead of starting the selected mode. Focus that the page returns by itself (no pointer press or
+  // Tab key on the button just before) is taken off the button again, in every mode.
+  let modeBtnTouchedAt = 0;
+  const isModeBtnEl = t => !!(t && t.nodeType === 1 && mount.bars.some(b => b.modeBtn && (b.modeBtn === t || b.modeBtn.contains(t))));
+  ['pointerdown', 'mousedown'].forEach(ev => document.addEventListener(ev, e => { if (isModeBtnEl(e.target)) modeBtnTouchedAt = performance.now(); }, true));
+  document.addEventListener('keydown', e => { if (e.key === 'Tab' && isModeBtnEl(document.activeElement)) modeBtnTouchedAt = performance.now(); }, true);
+  document.addEventListener('focusin', e => {
+    const t = e.target;
+    if (!isModeBtnEl(t) || performance.now() - modeBtnTouchedAt < 600) return;
+    setTimeout(() => {
+      const ae = document.activeElement;
+      if (ae && isModeBtnEl(ae) && ae.blur) {
+        ae.blur();
+      }
+    }, 0);
+  }, true);
+
   document.addEventListener('keydown', e => {
     if (e.altKey && (e.key === 's' || e.key === 'S' || e.code === 'KeyS')) {
       e.preventDefault();
