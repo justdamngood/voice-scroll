@@ -640,7 +640,12 @@
   const hl = mkMarker({ background: 'rgba(255, 200, 0, 0.22)', borderLeft: '4px solid #ffb300' });
   const ghost = mkMarker({ border: '1px dashed rgba(255, 179, 0, 0.8)' });
 
-  function markersOn() { return state.running || (typeof mount !== 'undefined' && trayVisibleOpen()); }
+  // Our line highlight belongs to Voice scroll only: hidden in UG's own modes (My tempo, Original song), where UG
+  // shows its own highlight, even if we were listening a moment ago.
+  function markersOn() {
+    if (typeof mount === 'undefined') return state.running;
+    return voiceSelected() && (state.running || trayVisibleOpen());
+  }
 
   function placeMarker(el, p) {
     const rect = markersOn() && rectAtPos(p);
