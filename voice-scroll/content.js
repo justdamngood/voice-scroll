@@ -449,6 +449,16 @@
     const song = buildSong(lines.map(l => l.text));
     const old = state.tracker;
     state.song = song;
+    // The page is re-indexed whenever it changes (every few seconds while it scrolls). If the song text is the same,
+    // keep the tracker and all its state (singing time, words heard since the last move, pending move, undo) and only
+    // refresh where the lines sit on the page. A new tracker would see every word already heard as new and could jump.
+    const sameSong = old && old.order.length === song.order.length && old.lyrics.length === song.lyrics.length &&
+      old.order.every((x, i) => x === song.order[i]) &&
+      old.lyrics.every((l, i) => l.words.length === song.lyrics[i].words.length && l.words.every((w, k) => w === song.lyrics[i].words[k]));
+    if (sameSong) {
+      old.lyrics.forEach((l, i) => { l.idx = song.lyrics[i].idx; l.text = song.lyrics[i].text; });
+      return;
+    }
     state.tracker = new Tracker(song, state.threshold);
     if (old && old.cur >= 0 && old.order.length === song.order.length) {
       state.tracker.cur = old.cur;
