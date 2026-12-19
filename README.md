@@ -4,7 +4,7 @@
 
 Voice Scroll is a free Chrome extension (Manifest V3) that listens to you sing, works out which lyric line you're on, and smoothly scrolls the [Ultimate Guitar](https://tabs.ultimate-guitar.com/) chords page to keep that line in view.
 
-> Status: **v0.6.0**, pre-release.
+> Status: **v0.6.0**, pre-release. Chrome Web Store: [Voice Scroll for Guitar Tabs](https://chromewebstore.google.com/detail/voice-scroll-for-guitar-t/nmhpcnhibhdnkeflonjcnappcandneda).
 
 ## Features
 
