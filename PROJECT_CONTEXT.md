@@ -87,3 +87,8 @@ To roll back to 0.5.2: `git checkout release-0.5.2 -- voice-scroll` (then reload
 
 ## Changes in 0.5.4 / 0.5.5
 - Signed-out UG shows Autoscroll + Speed with no mode menu. 0.5.4 showed them beside Voice scroll (two yellow buttons). 0.5.5 (final): Voice scroll and the cog replace UG's Autoscroll and Speed in that layout. Issue #7. Test: `tests/toolbar_modes_test.js`.
+
+## Changes in 0.6.0
+- Tracker: state kept across page re-indexing (#10), 2-line step margin (#11), nearest identical copy wins (#12), bounded step-back of up to 3 lines (#13), vocal lines and "oh" spellings (#14), recognizer restart every 16 lines or 59 s plus 6 s silent watchdog (#15).
+- Page: space, Enter and line clicks never reach UG in Voice scroll mode (#8, #9, #16); focus taken off the Scroll type button after a mode pick (#17); our highlight only in Voice scroll mode (#18); UG's highlight hidden in Voice scroll mode (#19); 8 px panel gap (#20); Alt+S removed (#21).
+- Rollback: tag `pre-0.6.0` (0.5.5), branch `release-0.5.2`.
