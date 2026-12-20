@@ -215,6 +215,18 @@
       this.reset(0);
     }
 
+    // Pace: seconds per line, from the last few matched lines. Steadier than a plain running average: the newest lines weigh
+    // more, but one odd line (a long pause, a double step) is clipped to within 40 % of the middle value of the recent ones.
+    notePace(per) {
+      const h = this.paceHist || (this.paceHist = []);
+      const med = h.length ? h.slice().sort((a, b) => a - b)[h.length >> 1] : per;
+      h.push(Math.min(med * 1.4, Math.max(med * 0.6, per)));
+      if (h.length > 6) h.shift();
+      let sw = 0, sv = 0;
+      h.forEach((v, i) => { const w = i + 1; sw += w; sv += w * v; });
+      this.secPerLine = Math.min(12, Math.max(1.5, sv / sw));
+    }
+
     reset(now) {
       this.sung = 0;            // seconds of actual singing since the last move
       this.lastMoveT = now;
@@ -381,7 +393,7 @@
             lineHit(heard, b)) {
           const p = twin;
           const el = (now - this.lastMoveT) / 1000;
-          if (el > 0.8 && el < 12) this.secPerLine = Math.min(12, Math.max(1.5, 0.7 * this.secPerLine + 0.3 * el));
+          if (el > 0.8 && el < 12) this.notePace(el);
           this.undo = null;
           this.cur = p;
           const keepLen = this.prevLen, keepWordT = this.lastWordT;
@@ -403,7 +415,7 @@
         if (g > this.cur) {
           const el = (now - this.lastMoveT) / 1000;
           const dist = g - this.cur;
-          if (el > 0.8 && el < 12) { const per = el / dist; this.secPerLine = Math.min(12, Math.max(1.5, 0.7 * this.secPerLine + 0.3 * per)); }
+          if (el > 0.8 && el < 12) this.notePace(el / dist);
           this.undo = null;
           this.cur = g;
           const keepLen = this.prevLen, keepWordT = this.lastWordT;
@@ -497,7 +509,7 @@
       const elapsed = (now - this.lastMoveT) / 1000;
       if (this.cur >= 0 && dist >= 1 && dist <= 2 && elapsed > 0.8 && elapsed < 12) {
         const per = elapsed / dist;
-        this.secPerLine = Math.min(12, Math.max(1.5, 0.7 * this.secPerLine + 0.3 * per));
+        this.notePace(per);
       }
       this.undo = (this.cur >= 0 && dist > 2 && !best.back) ? { from: this.cur, t: now } : null;
       this.cur = best.p;
@@ -525,6 +537,29 @@
     set(k, v) { try { localStorage.setItem(k, v); } catch (_) {} },
   };
 
+  // --- version / what's new ---------------------------------------------------------
+  // NEW state: the version changed since the last visit. It lasts until "Got it" or 3 separate Voice scroll sessions.
+  const VERSION = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getManifest) ? chrome.runtime.getManifest().version : '';
+  const CHANGELOG_URL = 'https://github.com/justdamngood/voice-scroll/blob/main/CHANGELOG.md';
+  const WHATS_NEW = [   // at most 2 bullets; the full list lives in CHANGELOG.md
+    'Keeps scrolling through parts it can\u2019t recognise, like \u201Coh oh oh\u201D lines.',
+    'Songsterr is now supported (Chords view).',
+  ];
+  (function detectUpdate() {
+    const seen = store.get('ugvf-ver', '');
+    let had = !!seen;
+    if (!had) { try { for (let i = 0; i < localStorage.length; i++) if ((localStorage.key(i) || '').startsWith('ugvf-')) had = true; } catch (_) {} }   // settings from an older version count as "updated"
+    if (had && seen !== VERSION) { store.set('ugvf-new', VERSION); store.set('ugvf-newsess', '0'); }
+    if (seen !== VERSION) store.set('ugvf-ver', VERSION);
+  })();
+  function isNewVersion() { return !!VERSION && store.get('ugvf-new', '') === VERSION; }
+  function countSession() {
+    if (!isNewVersion()) return;
+    const n = (+store.get('ugvf-newsess', '0') || 0) + 1;
+    store.set('ugvf-newsess', String(n));
+    if (n >= 3) clearNew();
+  }
+
   const state = {
     running: false, rec: null, pre: null, lines: [], song: null, tracker: null,
     lang: store.get('ugvf-lang', 'en-US'),
@@ -534,7 +569,99 @@
     prevPos: null,
   };
 
+  // Songsterr (Chords view): lyric lines are <p> elements inside <main>, with chord names mixed in as inline elements.
+  // The class names are hashed and change, so only their readable endings ("chords", "line", "wrap") are used.
+  const IS_SR = /(^|\.)songsterr\.com$/.test(location.hostname);
+  function srMain() {
+    const m = document.querySelector('main[class*="chords"]');
+    return m && m.textContent.length > 100 ? m : null;
+  }
+  function srStack() {
+    const stack = document.querySelector('[class*="rightStack"]');
+    const aside = document.querySelector('aside[class*="pane"]');
+    return stack && aside ? { stack, aside } : null;
+  }
+  // Both of Songsterr's blocks are position:fixed at the bottom right (the top block grows upward from a fixed offset above
+  // the controls block). Our block is fixed too, directly above the controls block, and the top block is nudged up by our height.
+  // Mode selector (like UG's scroll type menu): Voice scroll or Songsterr's own autoscroll, one at a time.
+  const SR_AUTO_RE = /autoscroll/i;
+  const srAutoBtns = () => [...document.querySelectorAll('[class*="controlsCard"] button')].filter(b => SR_AUTO_RE.test((b.getAttribute('aria-label') || '') + ' ' + (b.title || '')));
+  function srStopNative() {
+    const run = srAutoBtns().find(b => /(stop|pause)/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.title || '')));
+    if (run) run.click();
+  }
+  function srApplyMode() {
+    if (!IS_SR) return;
+    if (voiceOn) ctlHost.removeAttribute('data-sr-native'); else ctlHost.setAttribute('data-sr-native', '');
+    // Auto mode leaves the widget folded, and it stays folded when you come back to Voice (the arrow opens it).
+    if (!voiceOn && mount.mode === 'float' && !ui.float.classList.contains('collapsed')) ui.fmin.click();
+    root.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', (b.dataset.m === 'voice') === voiceOn));
+    const ttl = root.querySelector('.fhead > span'); if (ttl && ttl.textContent !== 'Scroll type') ttl.textContent = 'Scroll type';
+    srAutoBtns().forEach(b => { b.style.display = voiceOn ? 'none' : ''; });   // Voice scroll replaces Songsterr's autoscroll, as on UG
+  }
+  function srSetMode(voice) {
+    if (voiceOn === voice) return;
+    store.set('ugvf-sr-mode', voice ? 'voice' : 'native');
+    if (voice) { srStopNative(); voiceOn = true; }
+    else { voiceOn = false; if (state.running) stop(); }
+    srApplyMode(); syncVoiceClass(); placeMarkers(); render();
+  }
+  let srAutoFolded = false, srModeT = 0;
+  const SR_GAP = 15;   // Songsterr's own gap between its two blocks: the same above and below ours
+  function srPlace() {
+    if (mount.floatEl && IS_SR) { const z = (wnOpen || tipFor) ? '2147483000' : '72'; if (mount.floatEl.style.zIndex !== z) mount.floatEl.style.zIndex = z; }
+    const st = srStack();
+    if (!st || mount.mode !== 'float' || !mount.floatEl || !mount.floatEl.isConnected) return;
+    // Another Songsterr block is open in the stack (chord diagrams and the like; they are big): fold ours, and open it again
+    // when that block closes (only if we folded it ourselves).
+    if (performance.now() - srModeT > 300) { srModeT = performance.now(); srApplyMode(); }
+    const other = st.stack.children.length > 1, folded = ui.float.classList.contains('collapsed');
+    if (other && !folded && !srAutoFolded) { srAutoFolded = true; ui.fmin.click(); }
+    else if (!other && srAutoFolded) { srAutoFolded = false; if (folded) ui.fmin.click(); }
+    const a = st.aside.getBoundingClientRect(), fl = mount.floatEl;
+    fl.style.right = Math.max(0, window.innerWidth - a.right) + 'px';
+    fl.style.width = a.width + 'px';
+    fl.style.bottom = Math.max(0, window.innerHeight - a.top + SR_GAP) + 'px';
+    const shift = fl.getBoundingClientRect().height + SR_GAP;
+    const t = 'translateY(' + (-shift) + 'px)';
+    if (st.stack.style.transform !== t) st.stack.style.transform = t;
+  }
+  function srUnplace() { const st = srStack(); if (st) st.stack.style.transform = ''; }
+  // Every frame, so our block moves together with Songsterr's own panel while that one opens, closes or resizes.
+  if (IS_SR) { const srLoop = () => { srPlace(); requestAnimationFrame(srLoop); }; requestAnimationFrame(srLoop); }
+
+  // Songsterr opens a song in the view you used last (often Tab). With Voice scroll installed, open the Chords view instead,
+  // once per page, unless you just picked a view yourself.
+  let srViewClickT = -1e9;
+  const srTried = new Set();
+  document.addEventListener('click', e => { if (e.target && e.target.closest && e.target.closest('[class*="controlsTopPanel"]')) srViewClickT = performance.now(); }, true);
+  function srPreferChords() {
+    if (!IS_SR || srTried.has(location.href) || performance.now() - srViewClickT < 3000) return;
+    const btn = document.querySelector('[class*="selectWrapper"] [class*="chosenValue"]');
+    if (!btn) return;
+    srTried.add(location.href);
+    if (btn.textContent.trim() === 'Chords') return;
+    btn.click();
+    setTimeout(() => {
+      const opt = [...document.querySelectorAll('body *')].find(el => !btn.contains(el) && el.children.length === 0 && el.textContent.trim() === 'Chords' && el.getBoundingClientRect().height > 0);
+      if (opt) { ['mousedown', 'mouseup', 'click'].forEach(t => opt.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window }))); }
+      else btn.click();    // this song has no Chords view: close the menu again
+    }, 200);
+  }
+
+  function srLines(main) {
+    const out = [];
+    main.querySelectorAll('h2, p').forEach(el => {
+      if (el.tagName === 'H2') { out.push({ text: el.textContent.trim(), el }); return; }
+      const c = el.cloneNode(true);
+      c.querySelectorAll('[class*="_wrap"]').forEach(w => w.remove());   // chord names sitting above the words
+      out.push({ text: c.textContent.replace(/\s+/g, ' ').trim(), el });
+    });
+    return out;
+  }
+
   function findTabEl() {
+    if (IS_SR) return srMain();
     let best = null, bestLen = 0;
     for (const p of document.querySelectorAll('pre')) {
       const l = p.textContent.length;
@@ -545,6 +672,7 @@
 
   // Index lines without changing UG's DOM: remember text-node offsets per line.
   function buildIndex(pre) {
+    if (IS_SR) { finishIndex(srLines(pre)); return; }
     const lines = [];
     let cur = { text: '' };
     const push = () => { lines.push(cur); cur = { text: '' }; };
@@ -567,6 +695,10 @@
       }
     }
     push();
+    finishIndex(lines);
+  }
+
+  function finishIndex(lines) {
     state.lines = lines;
     const song = buildSong(lines.map(l => l.text));
     const old = state.tracker;
@@ -590,6 +722,7 @@
 
   function lineRect(lineIdx) {
     const l = state.lines[lineIdx];
+    if (l && l.el) { if (!l.el.isConnected) return null; const r0 = l.el.getBoundingClientRect(); return r0.height ? r0 : null; }
     if (!l || !l.start || !l.start.node.isConnected) return null;
     const r = document.createRange();
     r.setStart(l.start.node, l.start.offset);
@@ -637,8 +770,10 @@
     document.body.appendChild(el);
     return el;
   }
-  const hl = mkMarker({ background: 'rgba(255, 200, 0, 0.22)', borderLeft: '4px solid #ffb300' });
-  const ghost = mkMarker({ border: '1px dashed rgba(255, 179, 0, 0.8)' });
+  // Yellow is our colour on Ultimate Guitar; on Songsterr the accents use Songsterr's own green (rgb 30,177,54).
+  const hl = IS_SR ? mkMarker({ background: 'rgba(30, 177, 54, 0.18)', borderLeft: '4px solid #1eb136' })
+                   : mkMarker({ background: 'rgba(255, 200, 0, 0.22)', borderLeft: '4px solid #ffb300' });
+  const ghost = mkMarker({ border: IS_SR ? '1px dashed rgba(30, 177, 54, 0.8)' : '1px dashed rgba(255, 179, 0, 0.8)' });
 
   // Our line highlight belongs to Voice scroll only: hidden in UG's own modes (My tempo, Original song), where UG
   // shows its own highlight, even if we were listening a moment ago.
@@ -651,6 +786,32 @@
     const rect = markersOn() && rectAtPos(p);
     if (!rect) { el.style.display = 'none'; return; }
     const preRect = state.pre.getBoundingClientRect();
+    if (IS_SR) {
+      // Songsterr's text block spans the whole page behind its right-hand panels: cover only the width of the lyrics themselves,
+      // never reaching the panels (and sit below them).
+      const ly = state.tracker && state.tracker.lineAt(p), ln = ly && state.lines[ly.idx];
+      let left = rect.left, right = rect.right;
+      if (ln && ln.el && ln.el.isConnected) {
+        const rg = document.createRange(); rg.selectNodeContents(ln.el);
+        const tr = rg.getBoundingClientRect();
+        if (tr.width) { left = tr.left; right = tr.right; }
+      }
+      left -= 10; right += 10;
+      const sr = srStack();
+      if (sr) {
+        const edges = [sr.aside.getBoundingClientRect().left];
+        if (sr.stack.getBoundingClientRect().height) edges.push(sr.stack.getBoundingClientRect().left);
+        right = Math.min(right, Math.min(...edges) - 12);
+      }
+      Object.assign(el.style, {
+        display: 'block', zIndex: 70,
+        top: (rect.top + window.scrollY - 2) + 'px',
+        left: (left + window.scrollX) + 'px',
+        width: Math.max(0, right - left) + 'px',
+        height: (rect.height + 4) + 'px',
+      });
+      return;
+    }
     Object.assign(el.style, {
       display: 'block',
       top: (rect.top + window.scrollY - 2) + 'px',
@@ -727,10 +888,13 @@
     const top = stickyOffset();
     return window.scrollY + rect.top - top - (window.innerHeight - top) * state.topPct / 100;
   }
-  function scrollToPos(p, lines) {
+  function scrollToPos(p, lines, gentle) {
     const rect = rectAtPos(p);
     if (!rect) return;
-    smoothScrollTo(lineTarget(rect), glideMs(lines), () => {
+    // Coming back from a coast: a slow, speed-limited glide (never faster than about one line every 0.6 s), not a rush.
+    let ms = glideMs(lines);
+    if (gentle) ms = Math.min(3500, Math.max(1500, 1200 + 600 * Math.abs(lineTarget(rect) - window.scrollY) / Math.max(14, rect.height)));
+    smoothScrollTo(lineTarget(rect), ms, () => {
       const r = rectAtPos(p);
       if (!r) return;
       const fix = lineTarget(r);
@@ -746,15 +910,58 @@
     if (rect.top < top + vh * 0.05 || rect.bottom > vh * 0.85) scrollToPos(p, 1);
   }
 
+  // --- coasting: lines the recognizer can't make sense of ("oh oh oh", made-up sounds) ---------------------------------
+  // While you keep singing but nothing matches, the page keeps scrolling at your learned pace (state.tracker.secPerLine,
+  // refreshed by every matched line, recent ones weigh more). The tracker's line does not change and keeps searching as
+  // usual; a match glides the page back to it. Silence pauses (no coasting). At most 6 lines past the last match, easing out.
+  const COAST_MAX = 6, COAST_LINEAR = 4;
+  const coast = { sec: 0, ahead: 0, shown: 0, lastVoiceT: 0, speaking: false, off: false, last: performance.now(), key: '' };
+  function coastReset() { coast.sec = 0; coast.ahead = 0; coast.shown = 0; coast.off = false; coast.key = ''; }
+  function voiceActive(now) { return now - coast.lastVoiceT < 1500 || (coast.speaking && now - coast.lastVoiceT < 5000); }
+  function noteVoice(words) {
+    const key = words.length + '|' + words.slice(-3).join(' ');
+    if (key !== coast.key) { coast.key = key; coast.lastVoiceT = performance.now(); }
+  }
+  function coastAhead(sec, secPerLine) {
+    const raw = sec / secPerLine - 1;     // the current line gets one line-time before the page moves on
+    if (raw <= 0) return 0;
+    if (raw <= COAST_LINEAR) return raw;
+    return COAST_LINEAR + (COAST_MAX - COAST_LINEAR) * (1 - Math.exp(-(raw - COAST_LINEAR) / 1.5));
+  }
+  ['wheel', 'touchstart', 'mousedown'].forEach(ev =>
+    window.addEventListener(ev, e => { if (!ctlHost.contains(e.target)) coast.off = true; }, { passive: true, capture: true }));
+  setInterval(() => {
+    const now = performance.now(), dt = Math.min(0.25, (now - coast.last) / 1000);
+    coast.last = now;
+    const t = state.tracker;
+    if (!state.running || state.away || !t || t.cur < 0 || coast.off) return;
+    if (voiceActive(now)) coast.sec += dt;
+    coast.ahead = Math.max(coast.ahead, coastAhead(coast.sec, t.secPerLine));   // where the pace says you are
+    // The page follows that target with a little lag, so pauses and restarts of the pace never look like jerks.
+    const prevShown = coast.shown;
+    coast.shown += (coast.ahead - coast.shown) * (1 - Math.exp(-dt / 0.5));
+    const ahead = coast.shown;
+    if (ahead <= prevShown + 0.0005 || ahead < 0.01 || anim) return;
+    const n = t.order.length, a = Math.floor(ahead), pa = Math.min(n - 1, t.cur + a), pb = Math.min(n - 1, pa + 1);
+    const ra = rectAtPos(pa), rb = rectAtPos(pb);
+    if (!ra) return;
+    const ya = lineTarget(ra), y = rb ? ya + (lineTarget(rb) - ya) * (ahead - a) : ya;
+    if (y > window.scrollY) window.scrollTo(0, y);
+    const g = t.cur + a;
+    if (g > t.cur + 1 && g !== state.lastGuess) { state.lastGuess = g; placeMarkers(); }
+  }, 33);
+
   function showPos() { render(); }
 
   function goTo(p) {
     state.lastGuess = -1;
+    const coasted = coast.shown > 0.05;
+    coastReset();
     const t = state.tracker;
     const prev = state.prevPos;
     state.prevPos = p;
     const lines = prev == null ? 1 : Math.abs(t.order[p] - t.order[prev]);
-    scrollToPos(p, lines);
+    scrollToPos(p, lines, coasted);
     placeMarkers();
     render();
   }
@@ -762,6 +969,7 @@
   // True while Voice scroll is the selected scroll mode (or UG has no mode menu: signed-out). Then UG must not get
   // space presses or clicks on lyric lines, because it would use them to play its song video.
   function voiceSelected() {
+    if (mount.mode === 'float') return IS_SR ? voiceOn : true;     // no UG scroll modes in the floating panel; on Songsterr the selector decides
     if (!mount.bars.length) return false;
     const hasModeMenu = mount.bars.some(b => b.modeBtn && b.modeBtn.isConnected);
     return voiceOn || !hasModeMenu;
@@ -772,7 +980,16 @@
   document.addEventListener('click', e => {
     if (!(state.running || trayVisibleOpen() || voiceSelected())) return;
     if (!state.pre || !state.pre.contains(e.target)) { if (!(findTabEl() && findTabEl().contains(e.target))) return; }
-    if (!state.tracker && !ensureIndex()) return;
+    // Any click inside the tab text belongs to us while Voice scroll is selected, whatever kind of line it hit (lyric,
+    // vocal, chord-only, section label, tab line): UG would start its song video for every one of them. Chord badges stay UG's.
+    const swallow = () => {
+      if (IS_SR) return;     // Songsterr has no video to start; its own clicks stay its own
+      if (e.target && e.target.closest && e.target.closest('[data-name]')) return;
+      e.stopPropagation(); e.preventDefault();
+      const ae = document.activeElement, tab = findTabEl();
+      if (ae && ae !== document.body && tab && tab.contains(ae)) ae.blur();
+    };
+    if (!state.tracker && !ensureIndex()) { swallow(); return; }
     const t = state.tracker;
     let bestLi = -1, bestD = Infinity;
     t.lyrics.forEach((ly, li) => {
@@ -781,7 +998,7 @@
       const d = Math.abs((r.top + r.bottom) / 2 - e.clientY);
       if (d < bestD) { bestD = d; bestLi = li; }
     });
-    if (bestLi < 0 || bestD > 40) return;
+    if (bestLi < 0 || bestD > 40) { swallow(); return; }
     // The same line can appear several times in the sung order (repeats): pick the nearest one.
     let bestP = -1, bestCost = Infinity;
     t.order.forEach((li, p) => {
@@ -864,6 +1081,8 @@
       sp.words = sp.carry.concat(normalize(text));
       onTranscript(sp.words);
     };
+    rec.onspeechstart = () => { if (gen === sp.gen) { coast.speaking = true; coast.lastVoiceT = performance.now(); } };
+    rec.onspeechend = () => { if (gen === sp.gen) coast.speaking = false; };
     rec.onerror = e => {
       if (gen !== sp.gen) return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
@@ -931,28 +1150,29 @@
     const t = state.tracker;
     if (!t) return;
     const now = performance.now();
+    noteVoice(words);
     const r = t.onWords(words, now);
     state.heard = words.slice(-7).join(' ');
     state.lost = t.isLost(now);
     if (r && r.move != null) goTo(r.move);
     else {
-      // Soft follow: if you keep singing but nothing matches, show where you probably are
-      // (dashed box); the page only scrolls for it if that line would be off screen.
-      const g = t.estimate();
-      if (g > t.cur + 1 && g !== state.lastGuess) {
-        state.lastGuess = g;
-        guessScroll(g);
-        placeMarkers();
-      }
-      render();
+      render();   // no match: the coasting timer (above) keeps the page moving at your pace
     }
     maybeLineRestart(t, words);
   }
 
+  const LAST_LINE_STOP_MS = 10000;
+  let lastLineT = 0;
   // Vocal lines ("oh oh oh") are often not recognised at all: step into them by time after a finished line.
   setInterval(() => {
     const t = state.tracker;
-    if (!state.running || state.away || !t) return;
+    if (!state.running || state.away || !t) { lastLineT = 0; return; }
+    // The last line of the song: 10 seconds after reaching it, stop listening by itself.
+    if (t.order.length > 1 && t.cur === t.order.length - 1) {
+      const nowT = performance.now();
+      if (!lastLineT) lastLineT = nowT;
+      else if (nowT - lastLineT >= LAST_LINE_STOP_MS) { lastLineT = 0; stop(); return; }
+    } else lastLineT = 0;
     const r = t.tick(performance.now());
     if (!r || r.move == null) return;
     goTo(r.move);
@@ -987,8 +1207,10 @@
     });
   }
 
-  function start() {
+  function start(silent) {
     state.msg = null;
+    if (!silent) countSession();
+    coastReset();
     if (!SR) { state.msg = 'Needs Chrome or Edge (speech recognition)'; render(); return; }
     if (!ensureIndex()) { state.msg = 'No lyrics found on this page'; render(); return; }
     state.running = true;
@@ -1010,6 +1232,7 @@
   }
 
   function stop() {
+    coastReset(); coast.speaking = false;
     state.running = false;
     state.away = false;
     state.reconnecting = false;
@@ -1063,7 +1286,7 @@
       <p>The yellow <b>cogwheel</b> next to Voice scroll opens and closes this panel.</p>
       <p>Lost you? <b>Click the line</b> you\u2019re on to re-sync. With the panel open you can also click a line before you start, to begin there.</p>
       <p><b>↺</b> takes you back to the start of the song.</p>
-      <p><kbd>Alt</kbd> + <kbd>S</kbd> starts and stops listening.</p>`,
+      <p><kbd>Space</kbd> starts and stops listening while Voice scroll is selected.</p>`,
     conf: `<b>Match confidence</b><p>How sure the extension needs to be that you've moved on before it moves the highlight to the next line.</p>
       <p><b>Strict:</b> waits until more of your recent words fit the line. Steadier, but may lag a little behind you.</p>
       <p><b>Loose:</b> moves on a weaker match. Keeps up better, but jumps to the wrong line more often when it mishears you.</p>
@@ -1074,7 +1297,8 @@
   };
 
   const CSS = `
-    :host { all: initial; display: block; font-family: inherit; color: var(--fg); }
+    :host { all: initial; display: block; font-family: inherit; color: var(--fg); --acc: rgb(255,215,6); --acc-ink: #141417; }
+    :host([data-sr]) { --acc: rgb(30,177,54); --acc-ink: #fff; }
     * { box-sizing: border-box; }
     .shell { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .35s ease, opacity .35s ease; }
     .shell.open { grid-template-rows: 1fr; opacity: 1; }
@@ -1122,7 +1346,7 @@
     input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 26px; background: transparent;
                         margin: 2px 0 0; cursor: pointer; --p: 50%; }
     input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
-        background: linear-gradient(to right, rgb(255,215,6) var(--p), var(--trk) var(--p)); }
+        background: linear-gradient(to right, var(--acc) var(--p), var(--trk) var(--p)); }
     input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -8px;
         border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4); transition: transform .15s ease; }
     input[type=range]:active::-webkit-slider-thumb { transform: scale(1.12); }
@@ -1134,13 +1358,60 @@
     .tip.show { opacity: 1; transform: none; pointer-events: auto; }
     .tip p { margin: 6px 0 0; }
     .tip .sub { color: var(--muted); }
+    .tray { position: relative; padding-bottom: 26px; }
+    .vwrap { position: absolute; right: 16px; bottom: 7px; display: flex; align-items: center; gap: 6px; }
+    .ver { border: 0; background: transparent; color: var(--faint); font: inherit; font-size: 11px; padding: 0 2px; cursor: pointer;
+           border-radius: 4px; font-variant-numeric: tabular-nums; }
+    .ver:hover, .ver:focus-visible, .ver.on { color: var(--muted); outline: none; }
+    .newb { display: none; background: var(--acc); color: var(--acc-ink); font-size: 9px; font-weight: 700; letter-spacing: .4px;
+            border-radius: 9999px; padding: 1px 6px; line-height: 1.4; }
+    .isnew .newb { display: inline-block; }
+    .wn { position: fixed; z-index: 2147483647; width: 290px; background: var(--tray); color: var(--fg); border-radius: 14px;
+          padding: 12px 14px; font-size: 13px; line-height: 1.4; box-shadow: 0 8px 28px rgba(0,0,0,.2); border: 1px solid var(--line);
+          opacity: 0; transform: translateY(-4px); pointer-events: none; transition: opacity .15s ease, transform .15s ease; font-family: inherit; }
+    .wn.show { opacity: 1; transform: none; pointer-events: auto; }
+    .wn.isnew { border-color: var(--acc); box-shadow: 0 0 0 2px var(--acc), 0 8px 28px rgba(0,0,0,.2); }
+    .wn ul { margin: 6px 0 0; padding-left: 18px; }
+    .wn li { margin: 3px 0; }
+    .wn a { color: var(--muted); display: inline-block; margin-top: 8px; font-size: 12px; }
+    .wn a:hover { color: var(--fg); }
+    .wx { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent;
+          color: var(--muted); cursor: pointer; font-size: 18px; line-height: 1; padding: 0; }
+    .wx:hover { background: var(--hover); color: var(--fg); }
+    .wn.isnew .wx { display: none; }
+    .gotit { display: none; margin: 10px 0 0 auto; border: 0; border-radius: 8px; padding: 6px 14px; background: var(--acc);
+             color: var(--acc-ink); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .isnew .gotit { display: block; }
     /* floating fallback */
+    /* Songsterr: look like its own narrow top block (white pill, 44 px high, soft shadow) when folded */
+    :host([data-sr]) .float { width: 100%; border-radius: 22px; box-shadow: 0 4px 35px rgba(0,0,0,.2); padding: 0 10px 10px; }
+    :host([data-sr]) .float.collapsed, :host([data-sr-native]) .float { padding: 0; }   /* the folded bar is a plain 44 px pill, no extra margin below */
+    .seg { display: none; border: 1px solid var(--line); border-radius: 9999px; padding: 2px; gap: 2px; background: var(--bg); }
+    :host([data-sr]) .seg { display: inline-flex; }
+    .fhead .seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 9999px; cursor: pointer; width: auto; height: auto; }
+    .fhead .seg button.on { background: var(--btn); color: #fff; }
+    :host([data-sr-native]) .shell, :host([data-sr-native]) [data-k=fmin] { display: none; }
+    /* Songsterr: the hide/show handle in the middle, copied from Songsterr's own: a wide flat chevron of two 18x4 px bars tilted
+       15 degrees, no background, grey, filled with our yellow on hover/focus (theirs turns green). Folded, it points up. */
+    :host([data-sr]) .fhead { position: relative; }
+    :host([data-sr]) .fhead button[data-k=fmin] { position: absolute; left: 50%; top: 8px; margin-left: -22px; width: 44px; height: 28px; border-radius: 0; background: transparent; color: inherit; }
+    :host([data-sr]) .fhead button[data-k=fmin] svg { display: none; }
+    :host([data-sr]) .fhead button[data-k=fmin]::before, :host([data-sr]) .fhead button[data-k=fmin]::after {
+      content: ""; position: absolute; top: 50%; left: 50%; width: 18px; height: 4px; margin-top: -2px; border-radius: 2px; background: #d9d9d9; }
+    :host([data-sr]) .fhead button[data-k=fmin]::before { margin-left: -17px; transform: rotate(15deg); }
+    :host([data-sr]) .fhead button[data-k=fmin]::after { margin-left: -1px; transform: rotate(-15deg); }
+    :host([data-sr]) .float.collapsed .fhead button[data-k=fmin] { transform: scaleY(-1); }
+    :host([data-sr]) .fhead button[data-k=fmin]:hover::before, :host([data-sr]) .fhead button[data-k=fmin]:hover::after,
+    :host([data-sr]) .fhead button[data-k=fmin]:focus-visible::before, :host([data-sr]) .fhead button[data-k=fmin]:focus-visible::after { background: var(--acc); }
+    :host([data-sr]) .fhead button[data-k=fmin]:focus-visible { outline: none; }
+    :host([data-sr]) .fhead { height: 44px; padding: 0 4px 0 8px; font-weight: 400; font-size: 15px; }
+    :host([data-sr]) .float.collapsed .fhead { padding: 0 6px 0 18px; }
     .float { width: 300px; background: var(--bg); border-radius: 16px; box-shadow: 0 8px 28px rgba(0,0,0,.25); padding: 10px; }
     .fhead { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 8px; font-weight: 600; }
     .fhead button { border: 0; background: transparent; color: var(--fg); cursor: pointer; width: 28px; height: 28px; }
     .fhead svg { transition: transform .35s ease; }
     .float.collapsed .fhead svg { transform: rotate(180deg); }
-    .float .tray { flex-direction: column; align-items: stretch; gap: 14px; padding: 14px; }
+    .float .tray { flex-direction: column; align-items: stretch; gap: 14px; padding: 14px 14px 34px; }   /* room for the version label */
     .float .ctl { width: auto; }
     .float .st { min-width: 0; flex: 1; max-width: none; }
     .float .heard { max-width: 190px; }
@@ -1166,7 +1437,7 @@
   const root = ctlHost.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>${CSS}</style>
     <div class="float" data-k="float" style="display:none">
-      <div class="fhead"><span>Voice scroll</span><button data-k="fmin" title="Hide / show">${TRI}</button></div>
+      <div class="fhead"><span>Voice scroll</span><button data-k="fmin" title="Hide / show">${TRI}</button><span class="seg" data-k="seg" role="group" aria-label="Scroll with"><button data-m="voice">Voice</button><button data-m="native">Auto</button></span></div>
     </div>
     <div class="shell" data-k="shell"><div class="clip"><div class="tray" data-k="tray">
       <div class="head">
@@ -1184,8 +1455,10 @@
       <div class="ctl"><div class="lab"><span class="name">Space above current line<button class="info" data-tip="space" aria-label="What is Space above current line?">${INFO}</button></span><span class="val" data-k="topv"></span></div>
         <input data-k="top" type="range" min="5" max="60" step="5" aria-label="Space above current line">
         <div class="ends"><span>Lower</span><span>Higher</span></div></div>
+      <div class="vwrap"><span class="newb">NEW</span><button class="ver" data-k="ver" aria-label="What\u2019s new in this version"></button></div>
     </div></div></div>
-    <div class="tip" data-k="tip" role="tooltip"></div>`;
+    <div class="tip" data-k="tip" role="tooltip"></div>
+    <div class="wn" data-k="wn" role="dialog" aria-label="What\u2019s new"></div>`;
   const ui = {};
   root.querySelectorAll('[data-k]').forEach(el => { ui[el.dataset.k] = el; });
   const host = ctlHost;   // used by scroll-cancel listener
@@ -1236,12 +1509,54 @@
   ui.topv.textContent = state.topPct + '%';
   paintSlider(ui.thr); paintSlider(ui.top);
 
+  // What's new window: opens on click (and on hover while NEW); once open it stays until closed.
+  let wnOpen = false;
+  function escHtml(x) { return x.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+  ui.ver.textContent = VERSION ? 'v' + VERSION : '';
+  ui.wn.innerHTML = `<b style="padding-right:22px;display:block">What\u2019s new in ${escHtml(VERSION)}</b><ul>${WHATS_NEW.slice(0, 2).map(b => `<li>${escHtml(b)}</li>`).join('')}</ul>
+    <a href="${CHANGELOG_URL}" target="_blank" rel="noopener noreferrer">Full changelog on GitHub \u2197</a>
+    <button class="gotit" data-k="gotit">Got it</button>
+    <button class="wx" aria-label="Close" title="Close">\u00D7</button>`;
+  ui.wn.querySelector('.wx').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); closeWn(); });
+  ui.gotit = ui.wn.querySelector('.gotit');
+  function syncNewLook() { root.querySelector('.shell').classList.toggle('isnew', isNewVersion()); ui.wn.classList.toggle('isnew', isNewVersion()); }
+  function placeWn() {
+    if (!wnOpen) return;
+    const vr = ui.ver.getBoundingClientRect(), tr = ui.tray.getBoundingClientRect();
+    const w = ui.wn.offsetWidth || 290, vw = window.innerWidth, vh = window.innerHeight;
+    ui.wn.style.left = Math.max(8, Math.min(vw - w - 8, tr.right - w)) + 'px';
+    const h = ui.wn.offsetHeight, below = vr.bottom + 8;
+    ui.wn.style.top = (below + h < vh - 8 ? below : Math.max(8, vr.top - h - 8)) + 'px';
+  }
+  function openWn() { if (wnOpen) return; wnOpen = true; ui.wn.classList.add('show'); ui.ver.classList.add('on'); placeWn(); }
+  function closeWn() { wnOpen = false; ui.wn.classList.remove('show'); ui.ver.classList.remove('on'); }
+  function clearNew() { store.set('ugvf-new', ''); syncNewLook(); }
+  ui.ver.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); wnOpen ? closeWn() : openWn(); });
+  const vwrap = ui.ver.parentElement;   // the NEW badge and the version number act as one control
+  // Hover opens the window only after the pointer really moves over it. A pointer that just rests there while the panel opens
+  // under it (browsers report that as "entering") must not pop it up.
+  let hoverMove = 0;
+  vwrap.addEventListener('mouseenter', () => { hoverMove = 0; });
+  vwrap.addEventListener('mousemove', e => {
+    if (!isNewVersion() || wnOpen) return;
+    hoverMove += Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0);
+    if (hoverMove >= 4) openWn();
+  });
+  vwrap.querySelector('.newb').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); wnOpen ? closeWn() : openWn(); });
+  vwrap.querySelector('.newb').style.cursor = 'pointer';
+  ui.gotit.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); clearNew(); closeWn(); });
+  document.addEventListener('click', e => { if (wnOpen && !ctlHost.contains(e.target)) closeWn(); }, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && wnOpen) closeWn(); }, true);
+  window.addEventListener('scroll', () => placeWn(), { passive: true });
+  window.addEventListener('resize', () => placeWn());
+  syncNewLook();
+
   ui.btn.onclick = () => (state.running ? stop() : start());
   ui.rst.onclick = e => { e.preventDefault(); resetToStart(); };
   ui.lang.onchange = () => {
     state.lang = ui.lang.value;
     store.set('ugvf-lang', state.lang);
-    if (state.running) { stop(); start(); }
+    if (state.running) { stop(); start(true); }
   };
   ui.thr.oninput = () => {
     paintSlider(ui.thr);
@@ -1282,7 +1597,7 @@
 
   // open: tray state in the normal toolbar (remembered). pinOpen: tray in the pinned toolbar —
   // closed by default, opens only when you click the cogwheel there; resets when the pinned bar hides.
-  const mount = { mode: null, open: store.get('ugvf-open', '0') === '1', pinOpen: false, bars: [], active: null };
+  const mount = { mode: null, open: isNewVersion(), pinOpen: false, bars: [], active: null };
 
   function openFor(b) { return b ? (b.pinned ? mount.pinOpen : mount.open) : false; }
   function trayVisibleOpen() {
@@ -1450,7 +1765,7 @@
   // by default on every page load. While it is selected: UG's Play and Speed are hidden, our Voice scroll + cog
   // show, and UG's mode button reads "Scroll type". In UG's own modes our controls are hidden and UG's toolbar is
   // back to normal. Without a mode button (signed-out UG) our controls always replace UG's Autoscroll and Speed.
-  let voiceOn = true;
+  let voiceOn = IS_SR ? store.get('ugvf-sr-mode', 'voice') !== 'native' : true;   // Songsterr: the selected mode survives reloads
 
   function initModeLabel(b) {
     if (!b.modeBtn) return;
@@ -1713,8 +2028,8 @@
     if (!b) return;
     if (mount.active !== b) placeTray(b);
     if (b.pinned) mount.pinOpen = open;
-    else { mount.open = open; store.set('ugvf-open', open ? '1' : '0'); }
-    if (!open) hideTip(true);
+    else { mount.open = open; }
+    if (!open) { hideTip(true); closeWn(); }
     setBarOpenLook(b, open);
     if (open) { applyBarState(b, true, animate); ui.shell.classList.add('open'); }
     else { ui.shell.classList.remove('open'); applyBarState(b, false, animate); }
@@ -1759,20 +2074,30 @@
     if (mount.mode === 'float') return;
     const fl = document.createElement('div');
     fl.setAttribute('data-ugvf', 'float');
-    Object.assign(fl.style, { position: 'fixed', right: '16px', bottom: '16px', zIndex: 2147483647 });
-    fl.appendChild(ctlHost);
-    document.body.appendChild(fl);
+    const stack = IS_SR ? srStack() : null;
+    if (stack) {
+      // Songsterr: sit in its own right-hand panel, between the top block (view menu, droplet, star) and the controls block.
+      ctlHost.setAttribute('data-sr', '');
+      Object.assign(fl.style, { position: 'fixed', zIndex: 72 });   // just under Songsterr's own blocks (73), so their shadows fall over us, not cut by us; raised while our popups are open
+      fl.appendChild(ctlHost);
+      document.body.appendChild(fl);
+    } else {
+      Object.assign(fl.style, { position: 'fixed', right: '16px', zIndex: 2147483647 }, IS_SR ? { top: '16px' } : { bottom: '16px' });
+      fl.appendChild(ctlHost);
+      document.body.appendChild(fl);
+    }
     ui.float.style.display = '';
     ui.float.appendChild(ui.shell);
-    const collapsed = store.get('ugvf-collapsed', '0') === '1';
+    const collapsed = !isNewVersion();   // starts folded, like the toolbar panel (open only while NEW shows)
     ui.float.classList.toggle('collapsed', collapsed);
     ui.shell.classList.toggle('open', !collapsed);
     ui.fmin.onclick = () => {
       const c = ui.float.classList.toggle('collapsed');
       ui.shell.classList.toggle('open', !c);
-      store.set('ugvf-collapsed', c ? '1' : '0');
       placeMarkers();
     };
+    root.querySelectorAll('.seg button').forEach(b => { b.onclick = e => { e.preventDefault(); e.stopPropagation(); srSetMode(b.dataset.m === 'voice'); }; });
+    srApplyMode();
     Object.assign(mount, { mode: 'float', floatEl: fl });
     syncColors();
     render();
@@ -1781,6 +2106,7 @@
   function unmountFloat() {
     if (mount.mode !== 'float') return;
     mount.floatEl.remove();
+    if (IS_SR) srUnplace();
     mount.mode = null;
   }
 
@@ -1832,6 +2158,18 @@
     if (tbs.length && mountToolbars(tbs)) {
       if (!state.tracker && findTabEl()) { ensureIndex(); render(); }   // so the panel can show "Line – of N"
       return;
+    }
+    if (IS_SR && mount.mode === 'float' && !findTabEl()) {   // switched to a view with no chords text
+      if (state.running) stop();
+      unmountFloat();
+      state.tracker = null; state.song = null; state.pre = null; state.prevPos = null; state.lastGuess = -1; placeMarkers();
+    }
+    if (IS_SR) {
+      srPreferChords();
+      if (mount.mode === 'float' && mount.floatEl) {   // keep the panel in Songsterr's stack if React re-rendered it
+        const st = srStack();
+        if (!mount.floatEl.isConnected || !st) unmountFloat();
+      }
     }
     // No toolbar: fall back to the floating panel once the page has had time to load.
     if (!mount.mode && performance.now() - firstSeen > 4000 && findTabEl()) {
@@ -1885,7 +2223,8 @@
     if (!own && !inTab && t && t.nodeType === 1 && (t.isContentEditable || t.closest(SPACE_SKIP))) return false;
     const hasModeMenu = mount.bars.some(b => b.modeBtn && b.modeBtn.isConnected);
     if (hasModeMenu && !voiceOn) return false;      // UG's mode selected: UG handles space itself
-    if (!mount.bars.length) return false;           // our toolbar isn't on the page
+    if (IS_SR && !voiceOn) return false;            // Songsterr's autoscroll selected: Songsterr handles space itself
+    if (!mount.bars.length && mount.mode !== 'float') return false;           // our toolbar isn't on the page
     return true;
   }
   ['keydown', 'keypress', 'keyup'].forEach(type => window.addEventListener(type, e => {

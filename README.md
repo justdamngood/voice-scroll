@@ -2,9 +2,9 @@
 
 **Sing and play. The chords page scrolls to the line you're singing, so your hands stay on the guitar.**
 
-Voice Scroll is a free Chrome extension (Manifest V3) that listens to you sing, works out which lyric line you're on, and smoothly scrolls the [Ultimate Guitar](https://tabs.ultimate-guitar.com/) chords page to keep that line in view.
+Voice Scroll is a free Chrome extension (Manifest V3) that listens to you sing, works out which lyric line you're on, and smoothly scrolls the [Ultimate Guitar](https://tabs.ultimate-guitar.com/) or [Songsterr](https://www.songsterr.com/) chords page to keep that line in view.
 
-> Status: **v0.6.0**, pre-release. Chrome Web Store: [Voice Scroll for Guitar Tabs](https://chromewebstore.google.com/detail/voice-scroll-for-guitar-t/nmhpcnhibhdnkeflonjcnappcandneda).
+> Status: **v0.7.0**, pre-release. Chrome Web Store: [Voice Scroll for Guitar Tabs](https://chromewebstore.google.com/detail/voice-scroll-for-guitar-t/nmhpcnhibhdnkeflonjcnappcandneda).
 
 ## Features
 
@@ -25,7 +25,8 @@ Voice Scroll is a free Chrome extension (Manifest V3) that listens to you sing, 
 | Site | Supported |
 |---|---|
 | `https://tabs.ultimate-guitar.com/*` (chords pages) | Yes |
-| Other tab sites | No (only the pattern above is matched) |
+| `https://www.songsterr.com/*` (Chords view) | Yes |
+| Other tab sites | No (only the patterns above are matched) |
 
 Language: choose your singing language in the panel. The Ukrainian and Russian section words (куплет, приспів, припев and others) are recognised alongside English ones.
 
@@ -36,7 +37,7 @@ Browser: Chrome, or another Chromium browser that provides the Web Speech API.
 1. Download or clone this repository.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and select the `voice-scroll/` folder (the one that contains `manifest.json`).
-4. Open a chords page on Ultimate Guitar.
+4. Open a chords page on Ultimate Guitar or a Chords view on Songsterr.
 
 ## Usage
 
@@ -46,6 +47,7 @@ Browser: Chrome, or another Chromium browser that provides the Web Speech API.
 4. Start singing. The page scrolls to keep your line in view.
 5. Click the **cog** to open the panel. There you can set the singing language, match confidence, and how much space to leave above the current line.
 6. If it drifts, click the lyric line you're on. Use **↺** to go back to the start.
+7. On Songsterr the panel sits above its controls block. **Scroll type** switches between **Voice** and **Auto** (Songsterr's own autoscroll); the space bar goes to the selected one. Listening stops by itself 10 seconds after the last line.
 
 Tips:
 
@@ -54,10 +56,10 @@ Tips:
 
 ## Permissions and privacy
 
-- **Extension permissions:** none. The manifest requests no `permissions` or host permissions. It only runs a content script on `tabs.ultimate-guitar.com`.
+- **Extension permissions:** none. The manifest requests no `permissions` or host permissions. It only runs a content script on `tabs.ultimate-guitar.com` and `www.songsterr.com`.
 - **Microphone:** used only while you have listening switched on. Chrome asks for your permission and shows its mic indicator.
 - **Speech recognition:** the extension uses Chrome's built-in Web Speech API. In Chrome this is typically processed by Google's speech service, so your audio is sent to Google under Chrome's own terms. Voice Scroll itself does not record, store or transmit audio or transcripts, and it has no servers or analytics.
-- **Stored data:** only your settings (language, confidence, spacing, panel open state), in the page's `localStorage`.
+- **Stored data:** only your settings (language, confidence, spacing, scroll type on Songsterr, and which version's update notice you have seen), in the page's `localStorage`.
 - **Privacy policy:** https://justdamngood.github.io/voice-scroll/ (source in `docs/`).
 
 ## Development
@@ -100,4 +102,4 @@ Zip the contents of `voice-scroll/` so `manifest.json` is at the zip root.
 
 ## Disclaimer
 
-Voice Scroll is an independent project and is not affiliated with or endorsed by Ultimate Guitar. "Ultimate Guitar" is a trademark of its owner.
+Voice Scroll is an independent project and is not affiliated with or endorsed by Ultimate Guitar or Songsterr. "Ultimate Guitar" and "Songsterr" are trademarks of their owners.
