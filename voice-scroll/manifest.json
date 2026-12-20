@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Voice Scroll for Guitar Tabs",
   "version": "0.7.0",
-  "description": "Sing and play — the chords page on Ultimate-Guitar.com or Songsterr scrolls to the line you're singing. Your hands stay on the guitar.",
+  "description": "Sing and play. The chords page on Ultimate Guitar or Songsterr scrolls to the line you sing, so your hands stay on the guitar.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
