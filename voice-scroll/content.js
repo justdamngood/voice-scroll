@@ -1,6 +1,5 @@
-// Voice Scroll for Guitar Tabs v0.5.1 — listens to you sing and scrolls the chords page to your line.
-// v2: forward-only in small steps, pace-based catch-up, undo of a wrong jump,
-//     and "Chorus" / "Chorus x2" labels that refer back to an earlier section.
+// Voice Scroll for Guitar Tabs — listens to you sing and scrolls the chords page to your line.
+// © 2026 Andrii Prepiialo (aka justdamngood). All rights reserved.
 
 (() => {
   'use strict';
@@ -22,13 +21,38 @@
   const VOCAL_RE = /^(o+h*|oh+|aa?h+|uh+|woa+h*|whoa+|woo+|mm+|hmm+|la+|na+|yeah|yea|hey)$/;
   const isVocalWord = w => VOCAL_RE.test(w);
 
+  // Hindi: Google returns Devanagari ("प्यार") while tabs spell it with Latin letters ("pyar", "pyaar"). With Hindi selected,
+  // both sides are turned into one rough Latin spelling, then into a loose key where common spelling variants coincide.
+  const HI = { lang: false };
+  const HI_C = { 'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ट': 't', 'ठ': 'th', 'ड': 'd', 'ढ': 'dh', 'ण': 'n', 'त': 't', 'थ': 'th',
+    'द': 'd', 'ध': 'dh', 'न': 'n', 'प': 'p', 'फ': 'ph', 'ब': 'b', 'भ': 'bh', 'म': 'm', 'य': 'y', 'र': 'r', 'ल': 'l', 'व': 'v', 'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h' };
+  const HI_M = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ं': 'n', 'ँ': 'n', 'ृ': 'ri' };
+  const HI_V = { 'अ': 'a', 'आ': 'a', 'इ': 'i', 'ई': 'i', 'उ': 'u', 'ऊ': 'u', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au' };
+  const DEVA_RE = /[\u0900-\u097F]/;
+  function hiTranslit(w) {
+    let o = '';
+    const a = [...w.normalize('NFD').replace(/\u093c/g, '')];
+    a.forEach((c, i) => {
+      if (HI_C[c]) { o += HI_C[c]; const n = a[i + 1]; if (n && !(HI_M[n] && !'ंँ'.includes(n)) && n !== '्') o += 'a'; }
+      else o += HI_M[c] || HI_V[c] || '';
+    });
+    return o;
+  }
+  function hiKey(w) {
+    return w.replace(/(?<=[aeiou])y(?=[aeiou]|$)/g, '').replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/w/g, 'v').replace(/ph/g, 'f').replace(/z/g, 'j')
+      .replace(/ai|ei|ey|ay/g, 'e').replace(/([kgcjtdpbs])h/g, '$1').replace(/(.)\1+/g, '$1').replace(/n$/, '').replace(/(?<=.)h$/, '')
+      .replace(/(?<=[aeiou][^aeiou])a(?=[^aeiou][aeiou])/g, '');
+  }
+  function hiWord(w) { return hiKey(DEVA_RE.test(w) ? hiTranslit(w) : w); }
+
   function normalize(s) {
-    return s.toLowerCase()
+    const out = s.toLowerCase()
       .replace(/[’'`]/g, '')
-      .replace(/[^\p{L}\p{N} ]+/gu, ' ')
+      .replace(/[^\p{L}\p{M}\p{N} ]+/gu, ' ')
       .split(/\s+/)
       .filter(Boolean)
       .map(w => OH_RE.test(w) ? 'oh' : w);
+    return HI.lang ? out.map(hiWord) : out;
   }
 
   // "[Chorus]", "[Verse 2]", "Chorus x2", "(Chorus)", "Chorus:" -> { key, base, times }
@@ -106,6 +130,11 @@
     if (a.length >= 5 && b.length >= 5 && a.slice(0, 4) === b.slice(0, 4)) return 0.5;
     return 0;
   }
+  // A word the recogniser cut off: heard "hallel" for "hallelujah". At least 4 letters, at least half of the lyric word, same start.
+  function isPartial(a, b) {
+    const s = a.length <= b.length ? a : b, l = s === a ? b : a;
+    return s.length >= 4 && s.length < l.length && s.length / l.length >= CFG.partialMin && l.startsWith(s);
+  }
 
   function scoreLine(heard, lineWords) {
     let num = 0, den = 0;
@@ -163,6 +192,20 @@
   }
 
   // Did any of the last 3 heard words (not filler) really occur in this line?
+  // Sound-alike key for the loose matcher: "weary" and "very" are the same to the ear. Vowels drop out, w/v, c/k, ph/f merge.
+  function soundKey(w) {
+    let k = w.toLowerCase().replace(/ph/g, 'f').replace(/w/g, 'v').replace(/c(?=[eiy])/g, 's').replace(/[ckq]/g, 'k').replace(/x/g, 'ks')
+      .replace(/y/g, 'i').replace(/(.)\1+/g, '$1');
+    return k.charAt(0) + k.slice(1).replace(/[aeiou]/g, '');
+  }
+  // Loose word match: the usual fuzzy match, or the same sound skeleton on words of similar length.
+  function looseHit(a, b) {
+    if (wordSim(a, b) >= 0.8) return true;
+    if (a.length < 4 || b.length < 4 || Math.abs(a.length - b.length) > 2) return false;
+    const ka = soundKey(a);
+    return ka.length >= 2 && ka === soundKey(b);
+  }
+
   function lineHit(heard, lineWords) {
     for (const h of heard.slice(-3)) {
       if (STOP.has(h)) continue;
@@ -176,6 +219,9 @@
   // "forward only" also handles repeated choruses.
   // ---------------------------------------------------------------------------
   const CFG = {
+    partial: true,       // a cut-off word (4+ letters, half of the lyric word or more, same start) counts as a weak match; false = rollback
+    partialMin: 0.5,
+    partialAlone: 0.45,  // a line at the dashed line or the next one may be picked on cut-off words alone (then still provisional)
     heardWindow: 7,
     baseAhead: 3,        // always look at least this many lines ahead
     maxAhead: 12,        // normal search never goes further than this
@@ -198,7 +244,22 @@
     backWords: 3,        // ...with at least this many different distinctive words
     gapBehindMax: 0.6,   // no 2-line gap step while the recent words still fit a line at or just behind the current one this well
     backLines: 3,        // look-behind / nearest-copy check reaches at most this many lines behind the current line
-    stepMargin: 0.2,     // a 2-line step must beat both the current line and the skipped line by this much
+    stepMargin: 0.2,
+    looseFarExtra: 0.7,  // loose matcher: extra evidence per line beyond cur+2
+    farMargin: 0.2,      // a step of more than two lines must beat the best of the lines up to two ahead by this much (unless at the dashed line)     // a 2-line step must beat both the current line and the skipped line by this much
+    // Loose matcher (0.7.4): a second, forward-only way to move when Google returns only a few words. Set loose to false to
+    // go back to the strict matcher of 0.7.3 (nothing else changes).
+    loose: true,
+    looseNear: 1.4,      // evidence needed for a line within looseNearD lines of the aim (the dashed line): two interim words...
+    looseNearD: 1.5,
+    looseMid: 2.0,       // ...and for a line further away, up to looseMidD lines from the aim: two finished words or three interim
+    looseMidD: 4,
+    backMargin: 0.3,     // going back (undo) must fit this much better than the current line and the two after it
+    farCoast: 3,         // dashed line this many lines past the last match: the copy nearest it beats copies near the highlight
+    looseMaxStep: 2,     // a loose step goes at most this many lines past the last match (plus the coast)
+    looseInterim: 0.7,   // a word from a phrase Google has not finished counts this much (finished words count 1)
+    looseStartLines: 6,  // before the first match the aim is the top of the song: only the first few lines can be locked on
+    looseConfirmMs: 8000,// a weak match is provisional: the next distinctive word that fits a line from it to two lines on confirms it
   };
 
   class Tracker {
@@ -210,6 +271,11 @@
       this.starts = st.starts;
       this.threshold = threshold;
       this.vocal = song.lyrics.map(l => l.words.length > 0 && l.words.every(isVocalWord));
+      this.wordLines = new Map();   // distinctive word -> number of lines it appears in (rare words are stronger evidence)
+      song.lyrics.forEach(l => { new Set(l.words.filter(w => !STOP.has(w) && w.length >= 3)).forEach(w => this.wordLines.set(w, (this.wordLines.get(w) || 0) + 1)); });
+      this.paceKnown = false;       // false until a line-to-line step has been timed: until then the dashed line and the page's guess stay put
+      this.finalLen = 0;            // how many of the latest words belong to phrases Google has finished (set by the caller)
+      this.loosePend = null;
       this.cur = -1;
       this.secPerLine = 4;
       this.reset(0);
@@ -218,6 +284,8 @@
     // Pace: seconds per line, from the last few matched lines. Steadier than a plain running average: the newest lines weigh
     // more, but one odd line (a long pause, a double step) is clipped to within 40 % of the middle value of the recent ones.
     notePace(per) {
+      this.paceKnown = true;
+      if (!(this.paceHist && this.paceHist.length) && per < 3) per = 3;   // the first sample is never faster than 3 s per line (two lines recognised late and together look like one very short line)
       const h = this.paceHist || (this.paceHist = []);
       const med = h.length ? h.slice().sort((a, b) => a - b)[h.length >> 1] : per;
       h.push(Math.min(med * 1.4, Math.max(med * 0.6, per)));
@@ -228,7 +296,9 @@
     }
 
     reset(now) {
+      this.loosePend = null;
       this.sung = 0;            // seconds of actual singing since the last move
+      this.coastAhead = 0;      // lines the page has coasted past the last match (set by the page side)
       this.lastMoveT = now;
       this.lastWordT = null;
       this.prevLen = 0;
@@ -277,6 +347,11 @@
         if (hits >= need && hits / left.length >= CFG.gapPrecision && hits > bestHits) { best = p; bestHits = hits; }
       }
       return best;
+    }
+
+    // True when the dashed line has run well past the last match and line p sits right at it (within 2 lines).
+    nearDashed(p) {
+      return this.cur >= 0 && (this.coastAhead || 0) >= CFG.farCoast && Math.abs(p - (this.cur + this.coastAhead)) <= 2;
     }
 
     // Best fit for the recent words among the few lines just behind the current one (optionally including it).
@@ -342,7 +417,103 @@
     // words: everything recognised in the current recognition session (normalized)
     onWords(words, now) {
       const r = this.onWordsFwd(words, now);
-      return this.lookBehind(words, now, r) || r;
+      const lb = this.lookBehind(words, now, r);
+      if (lb) return lb;
+      if (CFG.loose && !(r && r.move != null)) {
+        const m = this.looseStep(words, now);
+        if (m) return m;
+      }
+      return r;
+    }
+
+    // Loose, forward-only step for sparse recognition. The aim is where the dashed line expects you (the last match plus the
+    // time sung or coasted since), or the top of the song before the first match. A line near the aim needs little evidence
+    // (two distinctive words, in order), a line further away needs more, and anything beyond that is left to the strict matcher.
+    // The first sighting is only provisional; the next distinctive word that fits that line, or one of the next two, confirms it.
+    // It never moves backwards: going back stays with the strict look-behind (nearly perfect match only).
+    looseStep(words, now) {
+      const n = this.order.length;
+      const heard = words.slice(-CFG.heardWindow);
+      if (heard.length < 1 || n < 1) return null;
+      const key = heard.join(' ');
+      if (key === this.looseKey) return null;
+      this.looseKey = key;
+      if (this.loosePend && now - this.loosePend.t > CFG.looseConfirmMs) this.loosePend = null;
+      const firmFrom = words.length - heard.length;               // index in `words` of heard[0]
+      const aim = this.cur < 0 ? 0 : this.cur + Math.max(this.sung / this.secPerLine, this.coastAhead || 0);
+      const lo = this.cur + 1;
+      const hi = this.cur < 0 ? Math.min(n - 1, CFG.looseStartLines - 1) : Math.min(n - 1, this.cur + CFG.looseMaxStep + Math.ceil(this.coastAhead || 0));   // never more than 2 lines past the last match, plus what the page has coasted
+      const hit = (p) => {                 // evidence for line p: distinctive words in order, firm ones count fully
+        const lw = this.lineAt(p).words;
+        let at = -1, score = 0, partialScore = 0; const used = [];
+        heard.forEach((h, i) => {
+          if (STOP.has(h) || h.length < 3) return;
+          for (let k = at + 1; k < lw.length; k++) {
+            if (!STOP.has(lw[k]) && looseHit(h, lw[k])) { at = k; score += (firmFrom + i < this.finalLen) ? 1 : CFG.looseInterim; used.push(h); break; }
+          }
+          if (at < 0 || !used.includes(h)) {
+            if (!CFG.partial) return;
+            for (let k = at + 1; k < lw.length; k++) {
+              if (!STOP.has(lw[k]) && isPartial(h, lw[k])) { at = k; partialScore += (firmFrom + i < this.finalLen) ? 0.6 : 0.4; used.push(h); break; }
+            }
+          }
+        });
+        return { score: score + partialScore, used, partialOnly: score === 0 && partialScore > 0 };
+      };
+      let best = null, second = 0;
+      for (let p = lo; p <= hi; p++) {
+        if (this.isVocalPos(p)) continue;
+        const d = Math.abs(p - aim);
+        let need = d <= CFG.looseNearD ? CFG.looseNear : d <= CFG.looseMidD ? CFG.looseMid : Infinity;
+        const h = hit(p);
+        if (h.partialOnly && d <= 1 && p <= this.cur + 2) need = Math.min(need, CFG.partialAlone);
+        if (this.cur >= 0 && p > this.cur + 2) need += CFG.looseFarExtra * (p - this.cur - 2);   // further than two lines past the last match: more proof, even at the dashed line   // only at the dashed line or the next line, never a longer jump
+        if (h.score + 1e-9 < need) continue;
+        const cand = { p, d, ...h };
+        // Identical lines (a repeated chorus) tie on evidence: the one clearly nearer the aim wins, not a tie.
+        const nearer = (a, b) => Math.abs(a.score - b.score) < 1e-9 && b.d - a.d >= 2;
+        if (!best || cand.score > best.score + 1e-9 || (Math.abs(cand.score - best.score) < 1e-9 && cand.d < best.d)) { if (best && !nearer(cand, best)) second = Math.max(second, best.score); best = cand; }
+        else if (!nearer(best, cand)) second = Math.max(second, cand.score);
+      }
+      // Not while your recent words fit a line at or just behind the current one: you are still there (e.g. a repeated line).
+      if (best && this.cur >= 1 && !this.nearDashed(best.p)) {
+        const bh = this.behindBest(heard, true);
+        if (bh && bh.raw >= CFG.gapBehindMax) best = null;
+      }
+      const pend = this.loosePend;
+      if (best && !(best.score > second + 1e-9)) best = null;     // two lines fit equally well: no guess
+      if (best) {
+        if (pend && best.p >= pend.p && best.p <= pend.p + 2 && best.used.some(w => !pend.words.has(w))) return this.looseMove(best.p, now, key);
+        if (!pend || best.p < pend.p || best.p > pend.p + 2) this.loosePend = { p: best.p, words: new Set(best.used), t: now };
+        else best.used.forEach(w => pend.words.add(w));
+      }
+      const pend2 = this.loosePend;
+      if (pend2) {          // one more distinctive word that fits the pending line or the next two lines confirms it
+        const last = heard.slice(-3).filter(w => !STOP.has(w) && w.length >= 3 && !pend2.words.has(w));
+        for (let p = pend2.p; p <= Math.min(n - 1, pend2.p + 2, hi); p++) {   // never past the first search window: a confirmation must not carry it further
+          if (p <= this.cur || this.isVocalPos(p)) continue;
+          const lw = this.lineAt(p).words;
+          for (const w of last) {
+            if ((this.wordLines.get(lw.find(x => looseHit(w, x)) || '') || 99) <= 2 && lw.some(x => !STOP.has(x) && looseHit(w, x))) return this.looseMove(p, now, key);
+          }
+        }
+      }
+      return null;
+    }
+
+    looseMove(p, now, key) {
+      this.why = 'loose dist ' + (p - this.cur) + ' coast ' + (this.coastAhead || 0).toFixed(1);
+      if (this.cur >= 0) {
+        const dist = p - this.cur, el = (now - this.lastMoveT) / 1000;
+        if (dist >= 1 && dist <= 2 && el > 0.8 && el < 12) this.notePace(el / dist);
+      }
+      this.undo = (this.cur >= 0 && p - this.cur > 2) ? { from: this.cur, t: now, dashed: this.nearDashed(p) } : null;   // a far loose step can be taken back like a strict one
+      this.cur = p;
+      const keepLen = this.prevLen, keepWordT = this.lastWordT;
+      this.reset(now);
+      this.prevLen = keepLen; this.lastWordT = keepWordT;
+      this.lastKey = key;
+      return { move: p, back: false, lost: false, loose: true };
     }
 
     onWordsFwd(words, now) {
@@ -408,6 +579,7 @@
       // though the strict alignment below would call it too weak.
       if (this.cur >= 0 && newWord && this.wordsSince >= CFG.gapMinHits) {
         let g = this.gapStep(words);
+        if (g > this.cur && this.coastAhead >= CFG.farCoast) g = -1;   // the dashed line is far ahead: let the search below pick the copy nearest it
         if (g - this.cur === 2) {   // skipping a line: not while your words still fit the current line or just behind it
           const bh = this.behindBest(heard, true);
           if (bh && bh.raw >= CFG.gapBehindMax) g = -1;
@@ -416,6 +588,7 @@
           const el = (now - this.lastMoveT) / 1000;
           const dist = g - this.cur;
           if (el > 0.8 && el < 12) this.notePace(el / dist);
+          this.why = 'gapstep dist ' + dist;
           this.undo = null;
           this.cur = g;
           const keepLen = this.prevLen, keepWordT = this.lastWordT;
@@ -436,12 +609,18 @@
         const reach = Math.max(CFG.baseAhead, Math.ceil(effective / this.secPerLine) + 2);
         // Near window grows with time; beyond it (up to maxAhead) lines are still
         // considered, but only a very strong, repeated match can jump there.
-        const nearHi = Math.min(n - 1, this.cur + Math.min(reach, CFG.maxAhead));
-        const hi = lost ? n - 1 : Math.min(n - 1, this.cur + CFG.maxAhead);
-        const est = this.cur + this.sung / this.secPerLine;
+        // After a long coast (no words recognised, the page kept moving at your pace) you may be far from the last match:
+        // the search window and the expected spot move along with the coast.
+        const ca = Math.ceil(this.coastAhead || 0);
+        const nearHi = Math.min(n - 1, this.cur + Math.min(reach, CFG.maxAhead) + ca);
+        const hi = lost ? n - 1 : Math.min(n - 1, this.cur + CFG.maxAhead + ca);
+        const est = this.cur + Math.max(this.sung / this.secPerLine, this.coastAhead || 0);
         for (let p = Math.max(0, this.cur); p <= hi; p++) {
           const d = p - est;
-          cands.push({ p, prior: d <= 2 ? 1 : Math.pow(0.95, d - 2), far: p > nearHi });
+          // Ahead of the expected spot the prior fades; so does the part behind it once the dashed line has run well past the last
+          // match (identical lines in a later chorus: the copy nearest the dashed line wins, not the one nearest the highlight).
+          const prior = d <= 2 ? (d < -2 && this.coastAhead >= CFG.farCoast ? Math.max(0.5, Math.pow(0.95, -d - 2)) : 1) : Math.pow(0.95, d - 2);
+          cands.push({ p, prior, far: p > nearHi });
         }
         if (this.undo && now - this.undo.t < CFG.undoMs) {
           for (let p = Math.max(0, this.undo.from - 1); p <= this.undo.from + 2 && p < this.cur; p++)
@@ -455,8 +634,12 @@
       for (const c of cands) { if (c.p < pLo) pLo = c.p; if (c.p > pHi) pHi = c.p; }
       const scores = alignScores(heard, this.stream, this.starts[Math.max(0, pLo - 1)], this.starts[pHi + 1]);
       let best = null;
+      // A way back (undo) only competes when it passes the going-back test below; otherwise it must not push the forward lines out.
+      let nearFit = 0;
+      for (let q = this.cur; q <= Math.min(n - 1, this.cur + 2); q++) nearFit = Math.max(nearFit, scores.get(q) || 0);
       for (const c of cands) {
         const raw = scores.get(c.p) || 0;
+        if (c.back && (raw < CFG.backRaw || raw - nearFit < CFG.backMargin || (this.undo && this.undo.dashed && nearFit > CFG.backCurMax))) continue;
         const s = raw * c.prior;
         if (!best || s > best.s) best = { ...c, s, raw };
       }
@@ -468,9 +651,29 @@
       }
       if (!best || best.p === this.cur || best.s < this.threshold) { this.pending = null; return { lost }; }
 
+      // Going back to where you were before a big jump is not allowed just because the same words exist there (a repeated
+      // chorus): it needs a near-perfect match that also fits clearly better than the lines around where you are now.
+      // After a jump to the dashed line it also needs the current lines to hardly fit at all.
+      if (best.back) {
+        let near = 0;
+        for (let q = this.cur; q <= Math.min(n - 1, this.cur + 2); q++) near = Math.max(near, scores.get(q) || 0);
+        if (best.raw < CFG.backRaw || best.raw - near < CFG.backMargin || (this.undo && this.undo.dashed && near > CFG.backCurMax)) {
+          this.pending = null; return { lost };
+        }
+      }
+
+      // A jump of more than two lines to a line that is word for word a copy of the current line or one of the three before it
+      // (a repeated chorus) is the same text you are already on, not a new place; only the dashed line can justify it.
+      if (!best.back && best.p - this.cur > 2 && !this.nearDashed(best.p)) {
+        const bw = this.lineAt(best.p).words.join(' ');
+        for (let q = Math.max(0, this.cur - CFG.backLines); q <= this.cur; q++) {
+          if (this.lineAt(q).words.join(' ') === bw) { this.pending = null; return { lost }; }
+        }
+      }
+
       // A far jump (or a whole-song search result) loses to a line you are still on or just passed: that is the nearest
       // copy of what you are singing, and it is probably an identical line in a later verse or chorus.
-      if (!best.back && best.p - this.cur > CFG.backLines && (best.far || lost)) {
+      if (!best.back && best.p - this.cur > CFG.backLines && (best.far || lost) && !this.nearDashed(best.p)) {
         const bh = this.behindBest(heard, true);
         if (bh && bh.raw >= best.raw - 0.05) {
           this.pending = null; return { lost };
@@ -481,7 +684,7 @@
       const small = dist >= 1 && dist <= 2 && !best.back;
       // Small steps: strong match moves at once, weaker needs a second confirmation.
       // Big jumps / undo / recovery: need a good match confirmed by a later word.
-      const minRaw = (lost || best.far) ? 0.7 : small ? this.threshold : 0.6;
+      const minRaw = (lost || best.far || (dist > 2 && !best.back && this.cur >= 0)) ? 0.7 : small ? this.threshold : 0.6;
       const instant = small && best.raw >= CFG.instantRaw;
       if (best.raw < minRaw) { this.pending = null; return { lost }; }
 
@@ -497,6 +700,11 @@
         if (this.pending.count < 2) return { lost };
       }
 
+      // A step of more than two lines needs a clear win over everything within two lines of where you are (a later copy of the
+      // line you are singing must not beat the line itself on damaged words), unless the dashed line has run out that far.
+      if (dist > 2 && !best.back && this.cur >= 0 && !this.nearDashed(best.p) && best.raw - nearFit < CFG.farMargin) {
+        this.pending = null; return { lost };
+      }
       // Skipping a line needs a clear win over the line you are on and the one being skipped.
       if (dist === 2 && !best.back && this.cur >= 0) {
         const skipped = this.isVocalPos(this.cur + 1) ? 0 : (scores.get(this.cur + 1) || 0);
@@ -511,7 +719,8 @@
         const per = elapsed / dist;
         this.notePace(per);
       }
-      this.undo = (this.cur >= 0 && dist > 2 && !best.back) ? { from: this.cur, t: now } : null;
+      this.why = 'strict' + (lost ? '-lost' : '') + (best.far ? '-far' : '') + ' dist ' + dist + ' raw ' + best.raw.toFixed(2) + ' est ' + (this.cur + Math.max(this.sung / this.secPerLine, this.coastAhead || 0)).toFixed(1) + ' coast ' + (this.coastAhead || 0).toFixed(1);
+      this.undo = (this.cur >= 0 && dist > 2 && !best.back) ? { from: this.cur, t: now, dashed: this.nearDashed(best.p) } : null;   // dashed: the jump went to where the dashed line was
       this.cur = best.p;
       const keepLen = this.prevLen, keepWordT = this.lastWordT;
       this.reset(now);
@@ -521,8 +730,48 @@
     }
   }
 
+  // --- chord-only / tab-only parts between two sung lines (interludes, bridges, solos) -------------------------------------
+  // kinds: one letter per page line between the two lyric lines: '.' blank, 'T' section label, 'I' label of an instrumental part (Intro, Solo...), 'C' chord line, 'b' tablature line,
+  // '?' anything else. Returns null when it is an ordinary gap, else { first, last, extra } (indices into kinds; extra = how many
+  // rows of music it adds). On UG one chord line above the next lyric line is normal. Tablature that sits right above a sung line
+  // (optionally with its chord line between) belongs to that line (a picking pattern for it), so it is not an interlude; a tab
+  // block separated from the next lyric by a blank line or a label is a solo or riff and counts like chords. Songsterr: 'e' = a
+  // chord-only paragraph.
+  function analyzeGap(kinds, isSR) {
+    const n = kinds.length;
+    const rows = [];
+    if (isSR) {
+      let named = 0;
+      kinds.forEach((k, i) => { if (k === 'e') rows.push(i); if (k === 'I') { named++; rows.push(i); } });   // a label naming an instrumental part holds even with no rows under it
+      return rows.length ? { first: rows[0], last: rows[rows.length - 1], extra: rows.length + named } : null;
+    }
+    const belong = new Set();
+    let j = n - 1;
+    if (kinds[j] === 'C') j--;
+    while (j >= 0 && kinds[j] === 'b') { belong.add(j); j--; }
+    let chords = 0, runs = 0, prev = '', named = 0;
+    kinds.forEach((k, i) => {
+      if (k === 'I') { named++; rows.push(i); }   // a label that names an instrumental part (Intro, Solo, Interlude...) holds even with no rows under it
+      if (k === 'C') { chords++; rows.push(i); }
+      if (k === 'b' && !belong.has(i)) { rows.push(i); if (prev !== 'b') runs++; }
+      prev = k === 'b' && !belong.has(i) ? 'b' : k;
+    });
+    if (chords < 2 && !runs && !named) return null;
+    return { first: Math.min(...rows), last: Math.max(...rows), extra: Math.max(0, chords - 1) + 2 * runs + 2 * named };
+  }
+  // Does a hold on the page still stand? It lets go when the singer is audibly singing but nothing matches (HOLD_WORDS
+  // recognised words after the part began), or when it has lasted HOLD_LINES lines at the learned pace (most instrumental
+  // parts are 4 lines, some 8), counted from when the last sung line should have ended. Speech heard without words does not
+  // let it go. A real match of the next verse ends it earlier (handled by the caller).
+  const HOLD_WORDS = 5, HOLD_LINES = 8;
+  function holdVerdict(wordsAfter, msAfter, secPerLine) {
+    if (wordsAfter >= HOLD_WORDS) return 'words';
+    if (msAfter >= HOLD_LINES * secPerLine * 1000) return 'limit';
+    return 'hold';
+  }
+
   if (typeof window === 'undefined') {
-    module.exports = { normalize, isVocalWord, parseLabel, isLyricLine, buildSong, scoreLine, alignScores, buildStream, Tracker, CFG };
+    module.exports = { isPartial, normalize, isVocalWord, parseLabel, isLyricLine, isChordLine, wordSim, analyzeGap, holdVerdict, buildSong, scoreLine, alignScores, buildStream, Tracker, CFG };
     return;
   }
 
@@ -542,9 +791,10 @@
   const VERSION = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getManifest) ? chrome.runtime.getManifest().version : '';
   const CHANGELOG_URL = 'https://github.com/justdamngood/voice-scroll/blob/main/CHANGELOG.md';
   const WHATS_NEW = [   // at most 2 bullets; the full list lives in CHANGELOG.md
-    'Keeps scrolling through parts it can\u2019t recognise, like \u201Coh oh oh\u201D lines.',
-    'Songsterr is now supported (Chords view).',
+    'Follows you through solos, instrumental parts and parts it can\u2019t recognise, and keeps the chords in view.',
+    'Picks the singing language by itself, and has a Report a problem window behind the toolbar icon.',
   ];
+  const BUILD_TAG = String.fromCharCode(65, 80, 47, 106, 100, 103);   // build tag, written into the problem log
   (function detectUpdate() {
     const seen = store.get('ugvf-ver', '');
     let had = !!seen;
@@ -562,12 +812,36 @@
 
   const state = {
     running: false, rec: null, pre: null, lines: [], song: null, tracker: null,
-    lang: store.get('ugvf-lang', 'en-US'),
+    langPref: 'auto',                           // 'auto' (every song page starts here) or a language picked by hand for this page
+    langKey: '',
+    lang: 'en-US',                                  // the language actually used for recognition
+    autoOk: false,                                  // Auto found the language from the lyrics (not just the last one used)
     threshold: +store.get('ugvf-thr', 0.4),
     topPct: +store.get('ugvf-top', 25),
     lastGuess: -1,
     prevPos: null,
   };
+  // Every song page starts on Auto. A hand pick lasts for that page (it survives a reload, kept in this tab's session storage)
+  // and is also remembered as "the language last picked by hand", which Auto falls back on when it is not sure.
+  function pageKey() { const m = location.pathname.match(/(\d+)\/?$/); return location.hostname + ':' + (m ? m[1] : location.pathname); }
+  function lastPick() { const v = store.get('ugvf-lang', ''); return v && v !== 'auto' ? v : 'en-US'; }
+  function pagePick() {
+    try { const o = JSON.parse(sessionStorage.getItem('ugvf-langpick') || 'null'); return o && o.k === pageKey() ? o.code : 'auto'; } catch (_) { return 'auto'; }
+  }
+  function syncPageLang() {   // a new song page (also Songsterr's switch without a page load) goes back to Auto
+    const k = pageKey();
+    if (k === state.langKey) return;
+    state.langKey = k;
+    state.langPref = pagePick();
+    state.autoOk = false;
+    autoSig = '';
+    applyLang(state.langPref === 'auto' ? lastPick() : state.langPref);
+    repaintLang();
+  }
+  state.langKey = pageKey();
+  state.langPref = pagePick();
+  state.lang = state.langPref === 'auto' ? lastPick() : state.langPref;
+  HI.lang = state.lang === 'hi-IN';
 
   // Songsterr (Chords view): lyric lines are <p> elements inside <main>, with chord names mixed in as inline elements.
   // The class names are hashed and change, so only their readable endings ("chords", "line", "wrap") are used.
@@ -635,18 +909,52 @@
   let srViewClickT = -1e9;
   const srTried = new Set();
   document.addEventListener('click', e => { if (e.target && e.target.closest && e.target.closest('[class*="controlsTopPanel"]')) srViewClickT = performance.now(); }, true);
+  // The view menu can still hold the PREVIOUS song's entries right after the page changes. Picking "Chords" from it would send
+  // Songsterr back to that song, so the entry's link must carry this page's song id (…-s14…) before we click it; otherwise
+  // the menu is closed again and we try again a moment later.
+  const srAttempts = new Map();
+  const srFastBusy = new Set(), srFastFailed = new Set();
   function srPreferChords() {
-    if (!IS_SR || srTried.has(location.href) || performance.now() - srViewClickT < 3000) return;
+    if (!IS_SR || srTried.has(location.href)) return;
+    if (performance.now() - srViewClickT < 3000) { srTried.add(location.href); return; }   // the user just picked a view: leave it
+    const idM = location.pathname.match(/-s(\d+)/);
+    // Fast path: a song opened in the Tab view. Songsterr needs seconds to load the Tab view's data before its view menu is right,
+    // so instead ask its own API whether the song has chords and go straight to the Chords address (about 0.3 s instead of ~4 s).
+    const tabM = idM && location.pathname.match(/-tab-s(\d+)/);
+    if (tabM && !srFastFailed.has(location.href)) {
+      const href0 = location.href;
+      if (!srFastBusy.has(href0)) {
+        srFastBusy.add(href0);
+        fetch('/api/song/' + tabM[1], { credentials: 'same-origin' }).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(info => {
+          if (location.href !== href0 || srTried.has(href0)) return;
+          if (!info || !info.hasChords) { srTried.add(href0); return; }
+          srTried.add(href0);
+          const u = new URL(href0);
+          u.pathname = u.pathname.replace(/-tab-s(\d+)/, '-chords-s$1');
+          history.pushState(history.state, '', u.pathname + u.search + u.hash);
+          window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+        }).catch(() => { srFastFailed.add(href0); });
+      }
+      if (!srFastFailed.has(href0)) return;     // wait for the answer; the slow menu way below is only the fallback
+    }
     const btn = document.querySelector('[class*="selectWrapper"] [class*="chosenValue"]');
-    if (!btn) return;
-    srTried.add(location.href);
-    if (btn.textContent.trim() === 'Chords') return;
+    if (!btn || !idM) return;
+    const n = srAttempts.get(location.href) || { c: 0, t: 0 };
+    if (n.c >= 30 || performance.now() - n.t < 150) return;
+    srAttempts.set(location.href, { c: n.c + 1, t: performance.now() });
+    const href0 = location.href;
+    const idRe = new RegExp('-s' + idM[1] + '(?!\\d)');
+    if (btn.textContent.trim() === 'Chords') { srTried.add(href0); return; }
     btn.click();
     setTimeout(() => {
-      const opt = [...document.querySelectorAll('body *')].find(el => !btn.contains(el) && el.children.length === 0 && el.textContent.trim() === 'Chords' && el.getBoundingClientRect().height > 0);
-      if (opt) { ['mousedown', 'mouseup', 'click'].forEach(t => opt.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window }))); }
-      else btn.click();    // this song has no Chords view: close the menu again
-    }, 200);
+      if (location.href !== href0) return;     // the page moved on meanwhile: leave everything alone
+      const opt = [...document.querySelectorAll('[class*="listItem"]')].find(el => el.textContent.trim() === 'Chords' && el.getBoundingClientRect().height > 0);
+      const link = opt && (opt.tagName === 'A' ? opt : opt.querySelector('a'));
+      if (!opt) { btn.click(); srTried.add(href0); return; }          // this song has no Chords view: close the menu
+      if (link && !idRe.test(link.href)) { btn.click(); setTimeout(srPreferChords, 150); return; }   // stale menu of the previous song: close it, retry in 0.15 s (not on the 2 s timer)
+      ['mousedown', 'mouseup', 'click'].forEach(t => opt.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true, view: window })));
+      srTried.add(href0);
+    }, 80);
   }
 
   function srLines(main) {
@@ -698,6 +1006,61 @@
     finishIndex(lines);
   }
 
+  // --- Auto language ("Sing in" > Auto): pick the recognition language from the song's lyrics -------------------------
+  // On-device only: Chrome's built-in LanguageDetector (Chrome 138+), else chrome.i18n.detectLanguage. Nothing is sent anywhere.
+  // It only switches when confident; otherwise it keeps the last language it used, and the button says so.
+  const AUTO_MAP = { en: 'en-US', fr: 'fr-FR', de: 'de-DE', hi: 'hi-IN', it: 'it-IT', pl: 'pl-PL', pt: 'pt-BR', es: 'es-ES', uk: 'uk-UA', ru: 'ru-RU' };
+  let autoSig = '', autoRun = 0, langDetector = null, repaintLang = () => {};   // repaintLang is set once the panel exists
+  async function detectCandidates(text) {
+    try {
+      if (typeof LanguageDetector !== 'undefined') {
+        const av = await LanguageDetector.availability();
+        if (av !== 'unavailable') {
+          if (!langDetector) langDetector = await LanguageDetector.create();
+          return (await langDetector.detect(text)).slice(0, 3).map(r => ({ lang: r.detectedLanguage, p: r.confidence }));
+        }
+      }
+    } catch (_) { langDetector = null; }
+    try {
+      if (chrome.i18n && chrome.i18n.detectLanguage) {
+        return await new Promise(res => chrome.i18n.detectLanguage(text, o => res(o && o.languages ? o.languages.slice(0, 3).map(x => ({ lang: x.language, p: x.percentage / 100 })) : [])));
+      }
+    } catch (_) {}
+    return [];
+  }
+  function pickLang(cands, text) {
+    const top = cands[0];
+    if (!top || !top.lang) return null;
+    const parts = String(top.lang).split('-'), base = parts[0].toLowerCase(), latn = /latn/i.test(top.lang);
+    const code = AUTO_MAP[base];
+    if (!code) return null;
+    const letters = text.match(/\p{L}/gu) || [], cyr = (text.match(/[\u0400-\u04FF]/g) || []).length / Math.max(1, letters.length);
+    if (base === 'hi') return top.p >= 0.55 && cyr < 0.1 ? code : null;   // Hindi written in Latin letters is what tabs use
+    if (base === 'ru' || base === 'uk') return !latn && cyr > 0.5 && top.p >= 0.8 ? code : null;   // Latin-letter ru/uk is unreliable: no guess
+    return !latn && cyr < 0.1 && top.p >= 0.8 ? code : null;
+  }
+  function applyLang(code) {
+    if (code === state.lang) return;
+    state.lang = code;
+    HI.lang = code === 'hi-IN';
+    if (state.pre) buildIndex(state.pre);     // the tab's words are spelled for the new language
+    if (state.running) { stop(); start(true); }
+  }
+  async function autoDetect(force) {
+    if (state.langPref !== 'auto') return;
+    const text = state.song ? state.song.lyrics.map(l => l.text || '').join('\n').slice(0, 4000) : '';
+    const sig = text.length + ':' + text.slice(0, 60);
+    if (!force && sig === autoSig) return;
+    autoSig = sig;
+    const my = ++autoRun;
+    let code = null;
+    if ((text.match(/\p{L}+/gu) || []).length >= 30) code = pickLang(await detectCandidates(text), text);
+    if (my !== autoRun || state.langPref !== 'auto') return;
+    state.autoOk = !!code;
+    applyLang(code || lastPick());
+    repaintLang();
+  }
+
   function finishIndex(lines) {
     state.lines = lines;
     const song = buildSong(lines.map(l => l.text));
@@ -714,9 +1077,12 @@
       return;
     }
     state.tracker = new Tracker(song, state.threshold);
+    syncPageLang();
+    autoDetect(false);
     if (old && old.cur >= 0 && old.order.length === song.order.length) {
       state.tracker.cur = old.cur;
       state.tracker.secPerLine = old.secPerLine;
+      state.tracker.paceKnown = old.paceKnown; state.tracker.paceHist = old.paceHist;
     }
   }
 
@@ -765,7 +1131,7 @@
     const el = document.createElement('div');
     Object.assign(el.style, {
       position: 'absolute', pointerEvents: 'none', zIndex: 2147483646, display: 'none',
-      borderRadius: '3px', transition: 'top .25s ease, height .25s ease',
+      borderRadius: '3px', transition: 'top .5s ease-in-out, height .5s ease-in-out',
     }, css);
     document.body.appendChild(el);
     return el;
@@ -782,6 +1148,24 @@
     return voiceSelected() && (state.running || trayVisibleOpen());
   }
 
+  // Songsterr: horizontal extent of the lyric text over ALL lines (cached briefly; lines are measured in page coordinates).
+  let srExtCache = null;
+  function srTextExtent() {
+    const now = performance.now();
+    if (srExtCache && now - srExtCache.t < 400 && srExtCache.n === state.lines.length && srExtCache.sx === window.scrollX) return srExtCache.v;
+    let l = Infinity, r = -Infinity;
+    for (const ln of state.lines) {
+      if (!ln || !ln.el || !ln.el.isConnected) continue;
+      const rg = document.createRange(); rg.selectNodeContents(ln.el);
+      const t = rg.getBoundingClientRect();
+      if (!t.width) continue;
+      l = Math.min(l, t.left); r = Math.max(r, t.right);
+    }
+    const v = isFinite(l) && r > l ? { left: l, right: r } : null;
+    srExtCache = { t: now, n: state.lines.length, sx: window.scrollX, v };
+    return v;
+  }
+
   function placeMarker(el, p) {
     const rect = markersOn() && rectAtPos(p);
     if (!rect) { el.style.display = 'none'; return; }
@@ -789,13 +1173,10 @@
     if (IS_SR) {
       // Songsterr's text block spans the whole page behind its right-hand panels: cover only the width of the lyrics themselves,
       // never reaching the panels (and sit below them).
-      const ly = state.tracker && state.tracker.lineAt(p), ln = ly && state.lines[ly.idx];
+      // One constant width for every line: from the leftmost to the rightmost text on the page (the longest line).
       let left = rect.left, right = rect.right;
-      if (ln && ln.el && ln.el.isConnected) {
-        const rg = document.createRange(); rg.selectNodeContents(ln.el);
-        const tr = rg.getBoundingClientRect();
-        if (tr.width) { left = tr.left; right = tr.right; }
-      }
+      const ext = srTextExtent();
+      if (ext) { left = ext.left; right = ext.right; }
       left -= 10; right += 10;
       const sr = srStack();
       if (sr) {
@@ -821,10 +1202,31 @@
     });
   }
 
+  // --- highlight display shift (display only) begin ---
+  // While the dashed line waits at an instrumental part and the matched line is 1 or 2 lines before the last lyric line ahead of
+  // that part, the highlight is drawn on that last lyric line. The tracker position, the scrolling and the hold are not touched.
+  // Stays put (never moves back) until the matched line passes it, a line is picked by hand, or the song changes.
+  // To remove: delete this block, the hlShown() call and the Math.max(..., hlLastShown) in placeMarkers, the check in the tick and hlShiftOff in the click handler.
+  const HL_SHIFT_MAX = 2;
+  let hlLatch = null, hlShiftOff = -1, hlLastShown = -1;
+  function hlShown(t) {
+    if (!t || t.cur < 0) return t ? t.cur : -1;
+    try { return hlShownInner(t); } catch (_) { return t.cur; }
+  }
+  function hlShownInner(t) {
+    if (hlLatch && !(hlLatch.t === t && t.cur >= hlLatch.cur0 && t.cur <= hlLatch.q && state.running)) hlLatch = null;
+    if (!hlLatch && hlShiftOff !== t.cur && !hold.ended && !hold.released && hold.tArm && hold.cur === t.cur) {
+      const d = hold.q - t.cur;
+      if (d >= 1 && d <= HL_SHIFT_MAX) hlLatch = { t, cur0: t.cur, q: hold.q };
+    }
+    return hlLatch ? hlLatch.q : t.cur;
+  }
+  // --- highlight display shift (display only) end ---
   function placeMarkers() {
     const t = state.tracker;
-    placeMarker(hl, t ? t.cur : -1);
-    placeMarker(ghost, t && state.lastGuess > t.cur ? state.lastGuess : -1);
+    hlLastShown = hlShown(t);   // highlight display shift
+    placeMarker(hl, t ? hlLastShown : -1);
+    placeMarker(ghost, t && state.lastGuess > Math.max(t.cur, hlLastShown) ? state.lastGuess : -1);   // highlight display shift: the dashed line is only drawn ahead of the highlight as drawn
   }
   window.addEventListener('scroll', () => requestAnimationFrame(placeMarkers), { passive: true });
   window.addEventListener('resize', () => requestAnimationFrame(placeMarkers));
@@ -888,9 +1290,12 @@
     const top = stickyOffset();
     return window.scrollY + rect.top - top - (window.innerHeight - top) * state.topPct / 100;
   }
-  function scrollToPos(p, lines, gentle) {
+  function scrollToPos(p, lines, gentle, track) {
     const rect = rectAtPos(p);
     if (!rect) return;
+    // A match that lands behind where the page already is (the dashed line ran ahead) is a correction of a line or two:
+    // the page stays put and the pace catches up, instead of going backwards and then forward again.
+    if (track && lineTarget(rect) < window.scrollY && window.scrollY - lineTarget(rect) <= 3 * Math.max(14, rect.height)) return;
     // Coming back from a coast: a slow, speed-limited glide (never faster than about one line every 0.6 s), not a rush.
     let ms = glideMs(lines);
     if (gentle) ms = Math.min(3500, Math.max(1500, 1200 + 600 * Math.abs(lineTarget(rect) - window.scrollY) / Math.max(14, rect.height)));
@@ -913,42 +1318,157 @@
   // --- coasting: lines the recognizer can't make sense of ("oh oh oh", made-up sounds) ---------------------------------
   // While you keep singing but nothing matches, the page keeps scrolling at your learned pace (state.tracker.secPerLine,
   // refreshed by every matched line, recent ones weigh more). The tracker's line does not change and keeps searching as
-  // usual; a match glides the page back to it. Silence pauses (no coasting). At most 6 lines past the last match, easing out.
-  const COAST_MAX = 6, COAST_LINEAR = 4;
-  const coast = { sec: 0, ahead: 0, shown: 0, lastVoiceT: 0, speaking: false, off: false, last: performance.now(), key: '' };
-  function coastReset() { coast.sec = 0; coast.ahead = 0; coast.shown = 0; coast.off = false; coast.key = ''; }
-  function voiceActive(now) { return now - coast.lastVoiceT < 1500 || (coast.speaking && now - coast.lastVoiceT < 5000); }
+  // usual; a match glides the page back to it. Silence pauses (no coasting). It keeps going until the end of the song.
+  const COAST_LEAD = 0.25;   // lines: the dashed line starts this far past the matched line, because the recognizer answers after the words are sung
+  const COAST_SPEECH_MS = 15000;   // keep the pace going this long while the engine reports speech but returns no words
+  const coast = { free: 0, freeMax: null, t0: performance.now(), sec: 0, ahead: 0, shown: 0, lastVoiceT: 0, speaking: false, off: false, last: performance.now(), key: '' };
+  function coastReset() { coast.free = 0; coast.freeMax = null; coast.t0 = performance.now(); coast.sec = 0; coast.ahead = 0; coast.shown = 0; coast.off = false; coast.key = ''; if (state.tracker) state.tracker.coastAhead = 0; }
+  function voiceActive(now) { return now - coast.lastVoiceT < 1500 || (coast.speaking && now - coast.lastVoiceT < COAST_SPEECH_MS); }   // sound heard but no words yet (held notes): keep the pace going while the engine is still listening
   function noteVoice(words) {
     const key = words.length + '|' + words.slice(-3).join(' ');
     if (key !== coast.key) { coast.key = key; coast.lastVoiceT = performance.now(); }
   }
   function coastAhead(sec, secPerLine) {
-    const raw = sec / secPerLine - 1;     // the current line gets one line-time before the page moves on
-    if (raw <= 0) return 0;
-    if (raw <= COAST_LINEAR) return raw;
-    return COAST_LINEAR + (COAST_MAX - COAST_LINEAR) * (1 - Math.exp(-(raw - COAST_LINEAR) / 1.5));
+    const raw = sec / secPerLine + COAST_LEAD;   // starts the moment a line matches (a match usually lands mid-line, hence the small lead)
+    return sec > 0 ? raw : 0;     // no cap: it keeps going at your pace until the end of the song
   }
   ['wheel', 'touchstart', 'mousedown'].forEach(ev =>
     window.addEventListener(ev, e => { if (!ctlHost.contains(e.target)) coast.off = true; }, { passive: true, capture: true }));
+  // Chord-only (or tab-only) parts: an interlude, bridge or solo with no sung lines. The guess must not carry the page past
+  // them: from the last sung line before one, the page only scrolls as far as needed to show them, until a line of what comes
+  // next is really matched. Only recognised words (the singer is audibly singing but nothing matches) let it go, see holdVerdict.
+  const hold = { key: '', cur: -1, q: -1, tArm: 0, w0: 0, ended: true, released: false };
+  function holdEnd(reason) {
+    if (hold.ended) return;
+    hold.ended = true;
+    DBG.log('hold', { end: reason, q: hold.q, cur: hold.cur, ms: hold.tArm ? Math.round(performance.now() - hold.tArm) : 0 });   // DBG
+  }
+  const INSTR_LABEL_RE = /^(intro|outro|interlude|solo|instrumental|coda|програш|вступ|кода|проигрыш)\b/i;
+  function lineKind(i) {
+    const l = state.lines[i];
+    if (!l) return '?';
+    const t = (l.text || '').trim();
+    if (IS_SR) { if (!t && l.el) return 'e'; const lab = t && parseLabel(t); return lab && INSTR_LABEL_RE.test(lab.base) ? 'I' : '?'; }   // Songsterr: only a label naming an instrumental part (Intro, Solo...) is told apart
+    if (!t) return '.';
+    const lab = parseLabel(t);
+    if (lab) return INSTR_LABEL_RE.test(lab.base) ? 'I' : 'T';
+    if (isChordLine(t)) return 'C';
+    if ((t.match(/[-|0-9]/g) || []).length / t.length > 0.4) return 'b';
+    return '?';
+  }
+  function holdGapAfter(q) {
+    const t = state.tracker;
+    if (!t || q < 0 || q + 1 >= t.order.length || t.order[q + 1] !== t.order[q] + 1) return null;
+    const a = t.lineAt(q), b = t.lineAt(q + 1);
+    if (!a || !b || b.idx <= a.idx + 1) return null;
+    const kinds = [];
+    for (let i = a.idx + 1; i < b.idx; i++) kinds.push(lineKind(i));
+    const g = analyzeGap(kinds, IS_SR);
+    return g ? { first: a.idx + 1 + g.first, last: a.idx + 1 + g.last, extra: g.extra } : null;
+  }
+  // Distance (in lines from the matched line) to the first line of the next section (verse, chorus...) after line p, or null at the end of the song.
+  function nextSectionAhead(p) {
+    const t = state.tracker;
+    if (!t) return null;
+    for (let i = p + 1; i < t.order.length; i++) {
+      const a = t.lineAt(i - 1), b = t.lineAt(i);
+      if (!a || !b) return null;
+      if (t.order[i] !== t.order[i - 1] + 1) return i - t.cur;
+      for (let k = a.idx + 1; k < b.idx; k++) { const kk = lineKind(k); if (kk === 'T' || kk === 'I') return i - t.cur; }
+    }
+    return null;
+  }
+  // While a hold stands, how far ahead of the matched line the dashed line may be: the first line after the part.
+  function holdAheadMax() {
+    const t = state.tracker;
+    if (hold.ended || hold.released || !t || t.cur !== hold.cur) return null;
+    return hold.q + 1 - t.cur;
+  }
+  // The highest page position the guess may scroll to, or null when no such part is in the way.
+  function holdCapY(ahead) {
+    const t = state.tracker;
+    if (!t || t.cur < 0) return null;
+    const now = performance.now();
+    const hi = Math.min(t.order.length - 2, t.cur + Math.ceil(ahead));
+    for (let q = t.cur; q <= hi; q++) {
+      const g = holdGapAfter(q);
+      if (!g) continue;
+      const key = t.cur + ':' + q;
+      if (hold.key !== key) {
+        holdEnd('match');
+        Object.assign(hold, { key, cur: t.cur, q, tArm: 0, w0: 0, ended: false, released: false });
+        DBG.log('hold', { start: 1, q, cur: t.cur, extra: g.extra });   // DBG
+      }
+      if (hold.released) continue;
+      // Armed once the pace says the last sung line is over; words that arrive after that count toward letting go.
+      // The clock runs whether you sing or not: from the match, the part starts when the pace says the last sung line is over.
+      if (!hold.tArm && (ahead >= q - t.cur + 1 || (now - coast.t0) / 1000 >= (q + 1 - t.cur - COAST_LEAD) * t.secPerLine)) { hold.tArm = now; hold.w0 = t.wordsSince; }
+      if (hold.tArm) {
+        const v = holdVerdict(t.wordsSince - hold.w0, now - hold.tArm, t.secPerLine);
+        if (v !== 'hold') {
+          holdEnd(v); hold.released = true;
+          if (v === 'limit') {   // nothing was heard: the dashed line restarts at the first line of what comes next, not where it ran to during the part
+            const target = q + 1 - t.cur;
+            coast.sec = Math.max(0, (target - COAST_LEAD) * t.secPerLine);
+            coast.ahead = coastAhead(coast.sec, t.secPerLine); coast.shown = Math.min(coast.shown, coast.ahead);
+            coast.free = Infinity;   // from here the clock counts on until a line matches, but not past the start of the next verse or chorus
+            coast.freeMax = nextSectionAhead(q + 1); if (coast.freeMax == null) coast.freeMax = q + 1 - t.cur + 8;   // no section label ahead: never more than 8 lines on the clock alone
+          }
+          continue;
+        }
+      }
+      const ra = rectAtPos(q), r1 = lineRect(g.first), r2 = lineRect(g.last);
+      if (!ra || !r1 || !r2) return null;
+      const top = stickyOffset(), vh = window.innerHeight;
+      const showBottom = window.scrollY + r2.bottom - vh * 0.9;      // enough to see the last row
+      const keepTop = window.scrollY + r1.top - top - 8;             // but never past the first row
+      return Math.min(Math.max(lineTarget(ra), showBottom), Math.max(lineTarget(ra), keepTop));
+    }
+    return null;
+  }
+  const follow = { y: 0, v: 0 }, FOLLOW_VMAX = 45, FOLLOW_TAU = 1.2, FOLLOW_TAU_V = 0.45;   // px/s limit, seconds to close a gap, seconds to build speed
   setInterval(() => {
     const now = performance.now(), dt = Math.min(0.25, (now - coast.last) / 1000);
     coast.last = now;
     const t = state.tracker;
+    if (!hold.ended && (!state.running || !t || t.cur !== hold.cur || coast.off)) holdEnd(!state.running ? 'stop' : coast.off ? 'manual' : 'match');
     if (!state.running || state.away || !t || t.cur < 0 || coast.off) return;
-    if (voiceActive(now)) coast.sec += dt;
+    const hmax = holdAheadMax();      // a hold is on: the dashed line waits on the first line after the part and the count stops
+    if ((voiceActive(now) || now < coast.free) && hmax == null && t.paceKnown) coast.sec += dt;   // the clock waits until the pace has been timed from real line-to-line steps   // coast.free: after a hold ran out the clock counts on whether the recogniser hears you or not (it cannot tell playing from singing)
     coast.ahead = Math.max(coast.ahead, coastAhead(coast.sec, t.secPerLine));   // where the pace says you are
     // The page follows that target with a little lag, so pauses and restarts of the pace never look like jerks.
     const prevShown = coast.shown;
     coast.shown += (coast.ahead - coast.shown) * (1 - Math.exp(-dt / 0.5));
+    if (hmax != null) { coast.ahead = Math.min(coast.ahead, hmax); coast.shown = Math.min(coast.shown, hmax); }
+    if (hmax == null && coast.freeMax != null && now < coast.free) { coast.ahead = Math.min(coast.ahead, coast.freeMax); coast.shown = Math.min(coast.shown, coast.freeMax); }
     const ahead = coast.shown;
-    if (ahead <= prevShown + 0.0005 || ahead < 0.01 || anim) return;
+    t.coastAhead = ahead;
+    const cap = holdCapY(ahead);       // every tick: it also decides when a hold lets go
+    if (hlShown(t) !== hlLastShown) placeMarkers();   // highlight display shift
+    if (anim || ahead < 0.01) { follow.v = 0; return; }
     const n = t.order.length, a = Math.floor(ahead), pa = Math.min(n - 1, t.cur + a), pb = Math.min(n - 1, pa + 1);
     const ra = rectAtPos(pa), rb = rectAtPos(pb);
     if (!ra) return;
     const ya = lineTarget(ra), y = rb ? ya + (lineTarget(rb) - ya) * (ahead - a) : ya;
-    if (y > window.scrollY) window.scrollTo(0, y);
-    const g = t.cur + a;
-    if (g > t.cur + 1 && g !== state.lastGuess) { state.lastGuess = g; placeMarkers(); }
+    const yy = cap == null ? y : Math.min(y, cap);
+    // While matches keep coming the page stays within half a line of the matched line; it follows the dashed line fully
+    // only once matches have stopped for a while (coasting through parts that can't be recognised).
+    const sinceMatch = (now - coast.t0) / 1000, spl = Math.max(1, t.secPerLine || 4);
+    const leadCap = 0.5 + Math.max(0, 2 * (sinceMatch - 2 * spl) / spl);
+    let yl = yy;
+    if (leadCap < ahead) {
+      const la = Math.floor(leadCap), rl = rectAtPos(Math.min(n - 1, t.cur + la)), rl2 = rectAtPos(Math.min(n - 1, t.cur + la + 1));
+      if (rl) { const y0 = lineTarget(rl); yl = Math.min(yy, rl2 ? y0 + (lineTarget(rl2) - y0) * (leadCap - la) : y0); }
+    }
+    // Smooth follow: the speed builds up and eases out (first-order lag on the velocity), never above FOLLOW_VMAX, so a gap
+    // that opens at a match or after a hold is absorbed by going a little faster, not by a step.
+    if (Math.abs(follow.y - window.scrollY) > 2) { follow.y = window.scrollY; follow.v = 0; }
+    const gap = yl - follow.y;
+    const want = gap > 0 ? Math.min(FOLLOW_VMAX, gap / FOLLOW_TAU) : 0;
+    follow.v += (want - follow.v) * (1 - Math.exp(-dt / FOLLOW_TAU_V));
+    if (follow.v > 0.5 && gap > 0) { follow.y += Math.min(gap, follow.v * dt); window.scrollTo(0, follow.y); } else follow.v = 0;
+    const g = Math.min(n - 1, t.cur + a);
+    if (g > t.cur && g !== state.lastGuess) { state.lastGuess = g; placeMarkers(); }
   }, 33);
 
   function showPos() { render(); }
@@ -961,7 +1481,7 @@
     const prev = state.prevPos;
     state.prevPos = p;
     const lines = prev == null ? 1 : Math.abs(t.order[p] - t.order[prev]);
-    scrollToPos(p, lines, coasted);
+    scrollToPos(p, lines, coasted, true);
     placeMarkers();
     render();
   }
@@ -1010,6 +1530,7 @@
       // UG treats a click on a lyric line as "play the video from here" on songs that have one.
       // We've taken this click for re-sync, so keep it from reaching UG's own handler.
       e.stopPropagation(); e.preventDefault();
+      hlShiftOff = bestP; hlLatch = null;   // highlight display shift: a line picked by hand is shown as picked
       t.setPos(bestP, performance.now()); sp.restartFromPos = bestP; goTo(bestP);
       // UG's lyric lines are buttons and take focus when clicked; give it back so the next space press isn't theirs.
       const ae = document.activeElement, tab = findTabEl();
@@ -1030,6 +1551,7 @@
   const RESTART_MAX_MS = 59000;
   const RESTART_HARD_MS = 75000;    // no breath found by then: restart anyway
   const WATCHDOG_MS = 6000;
+  const WATCHDOG_SPEECH_MS = 18000;   // the recognizer already reported hearing speech but sent no words yet: give it longer (held notes)
   const CARRY_WORDS = 8;
 
   const sp = {
@@ -1055,6 +1577,104 @@
     sp.rec = null;
   }
 
+  // DBG-BEGIN ----------------------------------------------------------------------------------------------------
+  // Quiet log for bug reports. While Voice scroll runs, the log of the current song is kept in memory, and the one before it
+  // (also across a page reload in the same tab, in sessionStorage). Nothing is written to a file or sent anywhere. The
+  // toolbar popup (popup.html) asks this script for a log only when the user presses Save there.
+  // It records what Chrome's recognizer returned (words + confidence, no audio), what the matcher did, moves, errors and
+  // restarts. The song is identified by its page link, line count and a fingerprint of its words, not by its lyrics.
+  const LOG_KEY = 'ugvf-logprev';
+  const DBG = {
+    on: false, ev: [], t0: 0, cap: 30000, dropped: 0, prevWords: [], page: '', title: '', started: '', prev: null,
+    t() { return Math.round(performance.now() - this.t0); },
+    log(k, o) {
+      if (!this.on) return;
+      if (this.ev.length >= this.cap) { this.dropped++; return; }
+      this.ev.push(Object.assign({ t: this.t(), k }, o));
+    },
+    fingerprint() {
+      const w = (state.song ? state.song.lyrics : []).map(l => l.words.join(' ')).join('|');
+      let h = 5381; for (let i = 0; i < w.length; i++) h = ((h * 33) ^ w.charCodeAt(i)) >>> 0;
+      return h.toString(16);
+    },
+    header() {
+      const ua = navigator.userAgentData;
+      this.log('header', { v: VERSION, wall0: this.wall0, started: new Date().toISOString(), page: location.origin + location.pathname,
+        title: document.title, lang: state.lang, langPref: state.langPref, thr: state.threshold, ua: navigator.userAgent, platform: (ua && ua.platform) || navigator.platform,
+        screen: screen.width + 'x' + screen.height, site: IS_SR ? 'songsterr' : 'ultimate-guitar', mode: mount.mode,
+        lines: state.song ? state.song.lyrics.length : 0, fp: this.fingerprint(), order: state.song ? state.song.order : null,
+        cur: state.tracker ? state.tracker.cur : null, secPerLine: state.tracker ? state.tracker.secPerLine : null, cfg: CFG, b: BUILD_TAG });
+    },
+    result(e, words) {
+      if (!this.on) return;
+      const rs = Array.from(e.results).slice(e.resultIndex).map((r, i) => [e.resultIndex + i, r.isFinal ? 1 : 0, r[0] ? +(r[0].confidence || 0).toFixed(2) : 0, r[0] ? r[0].transcript : '',
+        Array.from(r).slice(1, 3).map(a => a.transcript)]);
+      this.log('result', { r: rs });
+      let k = 0; const a = this.prevWords;
+      while (k < a.length && k < words.length && a[k] === words[k]) k++;
+      if (k < words.length || k < a.length) this.log('words', { from: k, w: words.slice(k), n: words.length, dropped: Math.max(0, a.length - k) });
+      this.prevWords = words.slice();
+    },
+    slug(page) {
+      const segs = String(page || location.pathname).split('/').filter(x => x && !/^https?:$/.test(x) && !/\./.test(x) && !['a', 'wsa', 'tab', 'tabs'].includes(x)).slice(-2);
+      return segs.join('-').replace(/[^a-z0-9-]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 80) || 'page';
+    },
+    // One log as a file text. Long ones drop the scroll samples first, then the oldest events (the header stays).
+    fileText(ev, dropped) {
+      const mk = a => JSON.stringify({ meta: { dropped, savedAt: new Date().toISOString() }, events: a });
+      let t = mk(ev);
+      if (t.length > 1800000) { ev = ev.filter(x => x.k !== 'scroll'); t = mk(ev); }
+      if (t.length > 1800000) { ev = ev.slice(0, 1).concat(ev.slice(-12000)); t = mk(ev); }
+      return t;
+    },
+    entry() {
+      if (!this.on || !this.ev.length) return null;
+      return { page: this.page, title: this.title, started: this.started, count: this.ev.length, file: this.fileText(this.ev, this.dropped) };
+    },
+    // Called whenever a listening session starts. A different song page begins a new log; the one it replaces becomes "previous".
+    begin() {
+      const key = location.origin + location.pathname;
+      if (!this.on || this.page !== key) {
+        const old = this.entry();
+        if (old) this.prev = old;
+        this.ev = []; this.dropped = 0; this.prevWords = []; this.t0 = performance.now(); this.wall0 = Date.now();
+        this.page = key; this.title = document.title; this.started = new Date().toISOString(); this.on = true;
+      }
+      this.header();
+    },
+    persist() {
+      const e = this.entry();
+      if (!e || e.file.length > 2000000) return;
+      try { sessionStorage.setItem(LOG_KEY, JSON.stringify(e)); } catch (_) {}
+    },
+    load() { try { const v = JSON.parse(sessionStorage.getItem(LOG_KEY) || 'null'); if (v && v.file) this.prev = v; } catch (_) {} },
+    info() {
+      const sum = e => e && { page: e.page, title: e.title, started: e.started, count: e.count };
+      return { version: VERSION, site: IS_SR ? 'songsterr' : 'ultimate-guitar', page: location.origin + location.pathname, title: document.title,
+        cur: sum(this.entry()), prev: sum(this.prev) };
+    },
+    get(which) {
+      const e = which === 'prev' ? this.prev : this.entry();
+      if (!e) return null;
+      const d = new Date(), p2 = n => String(n).padStart(2, '0');
+      return { name: `voice-scroll-log-${this.slug(e.page)}-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}.json`, text: e.file };
+    },
+  };
+  DBG.load();
+  {
+    let lastS = 0;
+    window.addEventListener('scroll', () => { if (!DBG.on) return; const n = performance.now(); if (n - lastS > 400) { lastS = n; DBG.log('scroll', { y: Math.round(scrollY) }); } }, { passive: true });
+    window.addEventListener('pagehide', () => DBG.persist());
+    // The toolbar popup asks for the log list and, on Save, for one log's text. Nothing leaves the browser from here.
+    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
+      chrome.runtime.onMessage.addListener((m, _s, send) => {
+        if (!m || !m.vsLog) return;
+        send(m.vsLog === 'get' ? DBG.get(m.which) : DBG.info());
+      });
+    }
+  }
+  // DBG-END ------------------------------------------------------------------------------------------------------
+
   function saveCarry() {
     if (sp.words.length) sp.carry = sp.words.slice(-CARRY_WORDS);
   }
@@ -1069,6 +1689,7 @@
     rec.interimResults = true;
     sp.words = sp.carry.slice();
     sp.gotResult = false;
+    sp.speechHeard = false;
     sp.sessionStart = performance.now();
     sp.lastResultT = sp.sessionStart;
     rec.onresult = e => {
@@ -1079,11 +1700,16 @@
       sp.lastResultT = performance.now();
       if (state.reconnecting) { state.reconnecting = false; }
       sp.words = sp.carry.concat(normalize(text));
+      { let fl = sp.carry.length; const rs = Array.from(e.results); for (const r of rs) { if (!r.isFinal) break; fl += normalize(r[0].transcript).length; } sp.finalLen = fl; }
+      DBG.result(e, sp.words);   // DBG
       onTranscript(sp.words);
     };
-    rec.onspeechstart = () => { if (gen === sp.gen) { coast.speaking = true; coast.lastVoiceT = performance.now(); } };
-    rec.onspeechend = () => { if (gen === sp.gen) coast.speaking = false; };
+    rec.onspeechstart = () => { DBG.log('speechstart', { stale: gen !== sp.gen });   // DBG
+      if (gen === sp.gen) { sp.speechHeard = true; coast.speaking = true; coast.lastVoiceT = performance.now(); } };
+    rec.onspeechend = () => { DBG.log('speechend', {});   // DBG
+      if (gen === sp.gen) coast.speaking = false; };
     rec.onerror = e => {
+      DBG.log('sr-error', { err: e.error, stale: gen !== sp.gen });   // DBG
       if (gen !== sp.gen) return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
         const afterResume = performance.now() - sp.resumedAt < 3000;
@@ -1094,6 +1720,7 @@
       // other errors (no-speech, network, aborted, audio-capture) end the session; onend handles it
     };
     rec.onend = () => {
+      DBG.log('sr-end', { stale: gen !== sp.gen, gotResult: sp.gotResult, ranMs: Math.round(performance.now() - sp.sessionStart) });   // DBG
       if (gen !== sp.gen) return;
       saveCarry();
       sp.rec = null;
@@ -1125,7 +1752,8 @@
     if (!state.running || state.away || !sp.rec) return;
     const now = performance.now();
     if (state.reconnecting && now - sp.sessionStart > 2000) { state.reconnecting = false; sp.fails = 0; render(); }
-    if (now - sp.lastResultT > WATCHDOG_MS && now - sp.sessionStart > WATCHDOG_MS) restartSession();
+    const wd = sp.speechHeard && !sp.gotResult ? WATCHDOG_SPEECH_MS : WATCHDOG_MS;
+    if (now - sp.lastResultT > wd && now - sp.sessionStart > wd) restartSession();
   }, 1000);
 
   // In the breath after the last word of a line, once 16 lines or 59 s have passed, restart the session.
@@ -1151,7 +1779,31 @@
     if (!t) return;
     const now = performance.now();
     noteVoice(words);
-    const r = t.onWords(words, now);
+    const before = t.cur;   // DBG
+    const snap = Object.assign({}, t);
+    t.finalLen = (sp && sp.finalLen) || 0;
+    const paceBefore = t.secPerLine, knownBefore = t.paceKnown, histBefore = t.paceHist ? t.paceHist.slice() : null, lastMoveBefore = t.lastMoveT;
+    let r = t.onWords(words, now);
+    if (r && r.move != null && !r.back && before >= 0 && r.move > before) {   // Gap guard: a step over a detected instrumental part (chord rows, or a label like Intro or Solo) is taken only if the words fit the far side clearly better than the near side
+      let q = -1; for (let k = before; k < r.move; k++) if (holdGapAfter(k)) { q = k; break; }
+      if (q >= 0 && !(hold.key === before + ':' + q && hold.released)) {   // once the part has been waited out (words heard after it, or its time limit) the guard stands aside
+        const heardW = words.slice(-CFG.heardWindow); const tg = scoreLine(heardW, t.lineAt(r.move).words); let near = 0;
+        for (let p = before; p <= q; p++) near = Math.max(near, scoreLine(heardW, t.lineAt(p).words));
+        if (near >= tg - 0.05) {
+          const newW = Math.max(0, words.length - snap.prevLen), gapS = snap.lastWordT != null ? (now - snap.lastWordT) / 1000 : 99;
+          Object.assign(t, snap); t.paceHist = histBefore; r = null;   // the step is not taken, but the words still count as heard (the part is only let go by words that arrive after it)
+          if (words.length < snap.prevLen) { t.prevLen = words.length; t.lastWordT = now; }
+          else if (newW > 0) { if (gapS <= CFG.speechGap) t.sung += gapS; t.lastWordT = now; t.wordsSince += newW; t.prevLen = words.length; }
+          DBG.log('gapguard', { from: before, to: q + 1, near: +near.toFixed(2), tg: +tg.toFixed(2) }); }
+      }
+    }
+    if (r && r.move != null && before >= 0 && r.move > before && holdGapAfter(r.move - 1) && r.move - before <= 2) { t.secPerLine = paceBefore; if (!knownBefore) { t.paceKnown = false; t.paceHist = histBefore; } }   // an interlude is not singing pace
+    if (r && r.move != null && !r.back && before >= 0 && !t.paceKnown) {   // the pace is still unknown and the tracker did not time this step (it only times one or two lines): time a jump of 3 or more lines here, divided by the lines crossed, unless it crossed an instrumental part
+      let gap = false; for (let k = before; k < r.move; k++) if (holdGapAfter(k)) gap = true;
+      const el = (now - lastMoveBefore) / 1000;
+      if (!gap && r.move - before >= 3 && el > 0.8 && el / (r.move - before) < 12) t.notePace(el / (r.move - before));   // one or two lines are timed by the tracker itself; only the bigger first jump is divided here
+    }
+    DBG.log('track', { n: words.length, tail: words.slice(-12), from: before, cur: t.cur, mv: r && r.move != null ? r.move : undefined, loose: r && r.loose ? 1 : undefined, fl: t.finalLen, coast: +(coast.shown || 0).toFixed(2) });   // DBG
     state.heard = words.slice(-7).join(' ');
     state.lost = t.isLost(now);
     if (r && r.move != null) goTo(r.move);
@@ -1162,19 +1814,24 @@
   }
 
   const LAST_LINE_STOP_MS = 10000;
-  let lastLineT = 0;
+  let lastLineT = 0, endByGuess = false;
   // Vocal lines ("oh oh oh") are often not recognised at all: step into them by time after a finished line.
   setInterval(() => {
     const t = state.tracker;
-    if (!state.running || state.away || !t) { lastLineT = 0; return; }
+    if (!state.running || state.away || !t) { lastLineT = 0; endByGuess = false; return; }
     // The last line of the song: 10 seconds after reaching it, stop listening by itself.
-    if (t.order.length > 1 && t.cur === t.order.length - 1) {
+    // It also counts when only the dashed (coasting) line has reached the last line, whether or not anything more is recognised.
+    const nL = t.order.length;
+    if (nL > 1 && t.cur >= 0 && t.cur + Math.floor(coast.shown) >= nL - 1) endByGuess = true;
+    else if (endByGuess && coast.shown < 0.05 && t.cur < nL - 3) { endByGuess = false; lastLineT = 0; }   // a real match well before the end: it was not the end after all
+    if (nL > 1 && (t.cur === nL - 1 || endByGuess)) {
       const nowT = performance.now();
       if (!lastLineT) lastLineT = nowT;
-      else if (nowT - lastLineT >= LAST_LINE_STOP_MS) { lastLineT = 0; stop(); return; }
+      else if (nowT - lastLineT >= LAST_LINE_STOP_MS) { lastLineT = 0; endByGuess = false; stop(); return; }
     } else lastLineT = 0;
     const r = t.tick(performance.now());
     if (!r || r.move == null) return;
+    DBG.log('tick-move', { to: r.move });   // DBG
     goTo(r.move);
     render();
   }, 400);
@@ -1227,13 +1884,16 @@
     sp.restartFromPos = state.tracker.cur;
     if (keep < 0) scrollToTabStart();   // fresh start: lyrics right under the compact toolbar
     beginSession();
+    DBG.begin();   // DBG
     placeMarkers();
     render();
   }
 
   function stop() {
+    DBG.log('stop', {});   // DBG
     coastReset(); coast.speaking = false;
     state.running = false;
+    document.documentElement.classList.remove('ugvf-still');
     state.away = false;
     state.reconnecting = false;
     killSession();
@@ -1269,8 +1929,9 @@
   // appears when you scroll down), or, if no toolbar can be found, in a floating panel.
   // ===========================================================================
 
-  const LANGS = [['en-US', 'English'], ['uk-UA', 'Ukrainian'], ['ru-RU', 'Russian'], ['es-ES', 'Spanish'],
-    ['de-DE', 'German'], ['fr-FR', 'French'], ['it-IT', 'Italian'], ['pl-PL', 'Polish'], ['pt-BR', 'Portuguese']];
+  // English first, then alphabetical, Russian always last (shown in lower case, as asked).
+  const LANGS = [['auto', 'Auto'], ['en-US', 'English'], ['fr-FR', 'French'], ['de-DE', 'German'], ['hi-IN', 'Hindi'], ['it-IT', 'Italian'], ['pl-PL', 'Polish'],
+    ['pt-BR', 'Portuguese'], ['es-ES', 'Spanish'], ['uk-UA', 'Ukrainian'], ['ru-RU', 'russian']];
 
   const ICON_STOP = '<svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="currentColor"/></svg>';
   const ICON_PLAY = '<svg viewBox="0 0 16 16"><path d="M4 2.5 L13.5 8 L4 13.5 Z" fill="currentColor"/></svg>';
@@ -1332,8 +1993,11 @@
     .pill { border: 1px solid var(--line); border-radius: 9999px; height: 36px; padding: 0 12px 0 14px; display: flex;
             align-items: center; gap: 6px; background: var(--bg); cursor: pointer; position: relative; }
     .pill small { color: var(--muted); font-size: 13px; }
+    .langcol { display: flex; flex-direction: column; gap: 8px; }
     .pill select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: var(--fg);
-                   font: inherit; font-size: 14px; padding: 0 18px 0 0; cursor: pointer; outline: none; }
+                   font: inherit; font-size: 14px; padding: 0; cursor: pointer; outline: none; position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+    .pill .lv { font-size: 14px; color: var(--fg); white-space: nowrap; padding-right: 18px; min-width: 8.6em; }
+    .pill .lv i { font-style: normal; opacity: .45; }   /* the same grey as the disabled "Stop & save" button text */
     .pill svg { position: absolute; right: 12px; pointer-events: none; }
     .ctl { width: 212px; }
     .lab { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
@@ -1358,7 +2022,8 @@
     .tip.show { opacity: 1; transform: none; pointer-events: auto; }
     .tip p { margin: 6px 0 0; }
     .tip .sub { color: var(--muted); }
-    .tray { position: relative; padding-bottom: 26px; }
+    .tray { position: relative; padding-bottom: 14px; }   /* the same room as at the top; fitVer() adds the strip below only when the version label would cover a control */
+    .tray.strip { padding-bottom: 26px; }
     .vwrap { position: absolute; right: 16px; bottom: 7px; display: flex; align-items: center; gap: 6px; }
     .ver { border: 0; background: transparent; color: var(--faint); font: inherit; font-size: 11px; padding: 0 2px; cursor: pointer;
            border-radius: 4px; font-variant-numeric: tabular-nums; }
@@ -1411,7 +2076,8 @@
     .fhead button { border: 0; background: transparent; color: var(--fg); cursor: pointer; width: 28px; height: 28px; }
     .fhead svg { transition: transform .35s ease; }
     .float.collapsed .fhead svg { transform: rotate(180deg); }
-    .float .tray { flex-direction: column; align-items: stretch; gap: 14px; padding: 14px 14px 34px; }   /* room for the version label */
+    .float .tray { flex-direction: column; align-items: stretch; gap: 14px; padding: 14px; }   /* the version label sits beside the Sing in pill, see fitVer() */
+    .float .tray.strip { padding-bottom: 34px; }
     .float .ctl { width: auto; }
     .float .st { min-width: 0; flex: 1; max-width: none; }
     .float .heard { max-width: 190px; }
@@ -1447,8 +2113,8 @@
           <div class="r2"><span class="ln" data-k="ln"></span><button class="rst" data-k="rst" title="Back to the start" aria-label="Back to the start of the song">${RESET}</button></div>
         </div>
       </div>
-      <label class="pill"><small>Sing in</small><select data-k="lang">${LANGS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
-        <svg viewBox="0 0 20 20" width="14" height="14"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></label>
+      <div class="langcol"><label class="pill"><small>Sing in</small><span class="lv" data-k="lv"></span><select data-k="lang" aria-label="Sing in">${LANGS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
+        <svg viewBox="0 0 20 20" width="14" height="14"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"/></svg></label></div>
       <div class="ctl"><div class="lab"><span class="name">Match confidence<button class="info" data-tip="conf" aria-label="What is Match confidence?">${INFO}</button></span></div>
         <input data-k="thr" type="range" min="0.25" max="0.75" step="0.05" aria-label="Match confidence">
         <div class="ends"><span>Strict</span><span>Loose</span></div></div>
@@ -1462,6 +2128,27 @@
   const ui = {};
   root.querySelectorAll('[data-k]').forEach(el => { ui[el.dataset.k] = el; });
   const host = ctlHost;   // used by scroll-cancel listener
+
+  // The version label sits in the bottom-right corner of the panel and takes no room of its own, so the space below the
+  // controls equals the space above and beside them. Where the label would cover a control (a narrow, wrapped panel), the
+  // panel gets a strip for it; in the single column of the floating panel it sits beside the "Sing in" pill instead.
+  function fitVer() {
+    const tray = ui.tray, vw = root.querySelector('.vwrap');
+    if (!tray || !vw || !tray.offsetHeight) return;
+    tray.classList.remove('strip'); vw.style.top = vw.style.bottom = '';
+    const tr = tray.getBoundingClientRect(), kids = [...tray.children].filter(c => c !== vw);
+    const hit = () => { const v = vw.getBoundingClientRect(); return kids.some(c => { const r = c.getBoundingClientRect(); return r.width && r.height && r.left < v.right + 4 && r.right > v.left - 4 && r.top < v.bottom + 2 && r.bottom > v.top - 2; }); };
+    if (getComputedStyle(tray).flexDirection === 'column') {
+      const lc = root.querySelector('.langcol'), pill = lc && lc.querySelector('.pill');
+      if (lc && pill) {
+        const lr = lc.getBoundingClientRect(), v = vw.getBoundingClientRect();
+        vw.style.bottom = 'auto'; vw.style.top = Math.round(lr.top - tr.top + (lr.height - v.height) / 2) + 'px';
+        if (pill.getBoundingClientRect().right + 8 > vw.getBoundingClientRect().left) { vw.style.top = ''; vw.style.bottom = ''; tray.classList.add('strip'); }
+      } else tray.classList.add('strip');
+    } else if (hit()) tray.classList.add('strip');
+  }
+  if (window.ResizeObserver) { const ro = new ResizeObserver(() => fitVer()); ro.observe(ui.tray); const lc = root.querySelector('.langcol'); if (lc) ro.observe(lc); }
+  window.addEventListener('resize', fitVer);
 
   // Info cards: hover or focus shows; click toggles (for touch screens).
   let tipFor = null, tipPinned = false, tipHideTimer = null;
@@ -1503,7 +2190,20 @@
   function paintSlider(el) {
     el.style.setProperty('--p', ((el.value - el.min) / (el.max - el.min) * 100) + '%');
   }
-  ui.lang.value = LANGS.some(l => l[0] === state.lang) ? state.lang : 'en-US';
+  function langName(code) { const l = LANGS.find(x => x[0] === code); return l ? l[1] : code; }
+  function paintLang() {
+    ui.lang.value = LANGS.some(l => l[0] === state.langPref) ? state.langPref : 'auto';
+    // "Auto" in the normal text, then the language in lighter grey; a manual pick shows just the language
+    ui.lv.textContent = '';
+    if (state.langPref === 'auto') {
+      ui.lv.append('Auto ');
+      const i = document.createElement('i');
+      i.textContent = '(' + (state.autoOk ? '' : 'using ') + langName(state.lang) + ')';
+      ui.lv.append(i);
+    } else ui.lv.textContent = langName(state.langPref);
+  }
+  paintLang();
+  repaintLang = () => paintLang();
   ui.thr.value = String(1 - state.threshold);
   ui.top.value = String(state.topPct);
   ui.topv.textContent = state.topPct + '%';
@@ -1554,9 +2254,12 @@
   ui.btn.onclick = () => (state.running ? stop() : start());
   ui.rst.onclick = e => { e.preventDefault(); resetToStart(); };
   ui.lang.onchange = () => {
-    state.lang = ui.lang.value;
-    store.set('ugvf-lang', state.lang);
-    if (state.running) { stop(); start(true); }
+    state.langPref = ui.lang.value;
+    try { sessionStorage.setItem('ugvf-langpick', JSON.stringify({ k: pageKey(), code: state.langPref })); } catch (_) {}
+    if (state.langPref !== 'auto') store.set('ugvf-lang', state.langPref);   // the language last picked by hand
+    autoRun++;     // a manual pick always wins over a detection still running
+    if (state.langPref === 'auto') { state.autoOk = false; applyLang(lastPick()); paintLang(); autoDetect(true); }
+    else { state.autoOk = false; applyLang(state.langPref); paintLang(); }
   };
   ui.thr.oninput = () => {
     paintSlider(ui.thr);
@@ -1622,9 +2325,13 @@
   let colorSig = '';
   function syncColors() {
     if (mount.mode === 'float') {
-      setTheme(document.body);
-      ctlHost.style.setProperty('--bg', pageIsDark(document.body) ? '#1d1d21' : '#fff');
-      colorSig = 'f' + effectiveBg(document.body);
+      // On Songsterr our block takes the exact colour of Songsterr's own block (its side pane), in its light and its dark theme.
+      const sr = IS_SR ? document.querySelector('aside[class*="pane"]') : null;
+      const ref = sr || document.body;
+      setTheme(ref);
+      const bgc = sr ? effectiveBg(sr) : (pageIsDark(document.body) ? '#1d1d21' : '#fff');
+      ctlHost.style.setProperty('--bg', bgc);
+      colorSig = 'f' + effectiveBg(ref) + bgc;
       return;
     }
     let sig = '';
@@ -1644,7 +2351,10 @@
     colorSig = sig;
   }
   function colorsChanged() {
-    if (mount.mode === 'float') return colorSig !== 'f' + effectiveBg(document.body);
+    if (mount.mode === 'float') {
+      const sr = IS_SR ? document.querySelector('aside[class*="pane"]') : null;
+      return colorSig !== 'f' + effectiveBg(sr || document.body) + (sr ? effectiveBg(sr) : (pageIsDark(document.body) ? '#1d1d21' : '#fff'));
+    }
     return mount.bars.some(b => b.bar.isConnected && !colorSig.includes(effectiveBg(b.bar)));
   }
   new MutationObserver(debounce(() => syncColors(), 60))
@@ -1909,7 +2619,6 @@
   function addBar(tb) {
     try { return addBarUnsafe(tb); }
     catch (err) {
-      console.warn('[Voice Scroll] could not mount toolbar', err);
       if (tb.auto) tb.auto.style.display = '';
       if (tb.speed) tb.speed.style.display = '';
       if (tb.auto && tb.auto.parentElement) tb.auto.parentElement.querySelectorAll('[data-ugvf]').forEach(el => el.remove());
@@ -2117,6 +2826,7 @@
     // UG often opens the next song without reloading the page: start fresh for it.
     if (location.href !== lastHref) {
       lastHref = location.href;
+      if (IS_SR) { srTried.clear(); srAttempts.clear(); srFastBusy.clear(); srFastFailed.clear(); }   // a song opened again later gets the Chords view again
       if (state.running) stop();
       state.tracker = null; state.song = null; state.pre = null; state.prevPos = null;
       state.lastGuess = -1; state.heard = ''; state.msg = null;
@@ -2172,7 +2882,8 @@
       }
     }
     // No toolbar: fall back to the floating panel once the page has had time to load.
-    if (!mount.mode && performance.now() - firstSeen > 4000 && findTabEl()) {
+    // Songsterr has no toolbar to wait for: its side pane is enough, so the block appears as soon as the chords do.
+    if (!mount.mode && (performance.now() - firstSeen > 4000 || (IS_SR && srStack())) && findTabEl()) {
       mountFloat();
       if (!state.tracker) { ensureIndex(); render(); }
     }
@@ -2239,6 +2950,25 @@
     if (type !== 'keydown' || e.repeat) return;
     state.running ? stop() : start();
   }, true));
+
+  // While we are listening, the page scrolls under a resting mouse pointer. Chrome then sends the chords that slide under it
+  // "mouse over/out" events as if the pointer had moved, and the site pops up a chord diagram. So while we are listening and the
+  // page scrolls without the mouse moving, the lyrics area ignores the pointer (pointer-events: none: nothing under the pointer
+  // can be "hovered"); the first real mouse move (new position) gives it back, so moving onto a chord still shows its diagram.
+  const stillStyle = document.createElement('style');
+  stillStyle.textContent = 'html.ugvf-still pre, html.ugvf-still pre *, html.ugvf-still main[class*="chords"], html.ugvf-still main[class*="chords"] * { pointer-events: none !important; }';
+  (document.head || document.documentElement).appendChild(stillStyle);
+  let ptrX = null, ptrY = null, ptrMoveT = 0;
+  window.addEventListener('mousemove', e => {
+    if (!e.isTrusted) return;
+    if (ptrX === null || e.clientX !== ptrX || e.clientY !== ptrY) {
+      ptrX = e.clientX; ptrY = e.clientY; ptrMoveT = performance.now();
+      document.documentElement.classList.remove('ugvf-still');
+    }
+  }, true);
+  window.addEventListener('scroll', () => {
+    if (state.running && performance.now() - ptrMoveT > 150) document.documentElement.classList.add('ugvf-still');
+  }, { passive: true, capture: true });
 
   // After a pick in UG's Scroll type dialog, UG hands focus back to the Scroll type button, and the next space press would
   // reopen the dialog instead of starting the selected mode. Focus that the page returns by itself (no pointer press or

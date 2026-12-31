@@ -1,13 +1,13 @@
 const m = require(require('path').resolve(process.argv[2]));
 const lines = [
-  "Today is gonna be the day",
-  "That they're gonna throw it back to you",
+  "Yesterday is bound to be the harbor",
+  "That they will carry it back to you",
   "And after all",
-  "You're my wonderwall",
-  "You're my wonderwall",
-  "You're my wonderwall",
-  "I said maybe",
-  "You're gonna be the one that saves me",
+  "You're my lantern",
+  "You're my lantern",
+  "You're my lantern",
+  "I said perhaps",
+  "You're bound to be the one that finds me",
 ];
 const song = m.buildSong(lines);
 const t = new m.Tracker(song, 0.45);

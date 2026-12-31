@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Voice Scroll</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --fg: #1d1d1f; --muted: #6b6b73; --line: #d6d6dc; --hover: #f0f0f3; --acc: rgb(255,215,6); --acc-ink: #141417; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1e1e22; --fg: #ececf0; --muted: #a0a0aa; --line: #3a3a42; --hover: #2a2a30; } }
+  body.sr { --acc: rgb(30,177,54); --acc-ink: #fff; }
+  body { margin: 0; width: 330px; padding: 14px 16px 16px; background: var(--bg); color: var(--fg); font: 13px/1.45 system-ui, sans-serif; }
+  h1 { margin: 0 0 8px; font-size: 15px; }
+  .ver { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
+  label.opt { display: flex; align-items: flex-start; gap: 8px; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; margin: 6px 0; cursor: pointer; }
+  label.opt.off { opacity: .45; cursor: default; }
+  label.opt input { margin-top: 2px; accent-color: var(--acc); }
+  label.opt small { display: block; color: var(--muted); word-break: break-word; }
+  .note { color: var(--muted); font-size: 12px; margin: 10px 0; }
+  button { border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 9999px; height: 30px; padding: 0 14px; font: inherit; cursor: pointer; margin-right: 6px; }
+  button.main { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); font-weight: 600; }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button.main:hover:not(:disabled) { filter: brightness(.95); background: var(--acc); }
+  button:disabled { opacity: .45; cursor: default; }
+  [hidden] { display: none !important; }
+  #msg { margin-top: 8px; color: var(--muted); min-height: 1em; }
+</style>
+</head>
+<body>
+  <h1>Report a problem<span class="ver" id="ver"></span></h1>
+  <div id="none" hidden></div>
+  <div id="main" hidden>
+    <label class="opt" id="o-cur"><input type="radio" name="w" value="cur"><span>This song<small id="t-cur"></small></span></label>
+    <label class="opt" id="o-prev"><input type="radio" name="w" value="prev"><span>The song before<small id="t-prev"></small></span></label>
+    <p class="note">The log has no sound. It holds technical information from the voice recognition engine, including the words it recognized, the pace and the song link. It stays in this browser until you close Chrome, and is only shared if you send it.</p>
+    <button class="main" id="save">Save log</button>
+    <div id="msg"></div>
+  </div>
+<script src="popup.js"></script>
+</body>
+</html>

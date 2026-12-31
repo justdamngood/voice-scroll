@@ -2,6 +2,32 @@
 
 All notable changes to Voice Scroll for Guitar Tabs, newest version first.
 
+## 0.8.0 (2026-12-31)
+
+Voice Scroll listens while you sing and scrolls your chords page to the line you are on, so your hands stay on the guitar.
+
+### Supported sites
+
+- Ultimate Guitar: chords pages on tabs.ultimate-guitar.com
+- Songsterr: the Chords view on www.songsterr.com (a song opens in its Chords view straight away when it has one)
+
+Every feature below works on both sites.
+
+### Main features
+
+- Follows your singing instead of a fixed timer, so it keeps up when you slow down, speed up or pause. Chord lines and tab lines are ignored; only lyrics are matched.
+- Keeps scrolling when words are not recognised. A dashed "probably here" line runs at the pace it has learned from your singing and the page follows it, through parts it cannot hear such as "oh oh oh" lines. When a line is recognised again, the highlight and the page snap back to it.
+- Solos, interludes and other instrumental parts: the page holds with the chords in view, the highlight waits on the last line before the part, and it moves on when you start singing again (or after at most eight lines at your own pace). A part named Intro, Solo, Interlude or Outro counts too.
+- Repeated choruses are followed in the order they are sung, and a wrong jump can be taken back. Click any lyric line to re-sync to it.
+- Picks the singing language by itself (Auto, the default). You can also choose English, French, German, Hindi, Italian, Polish, Portuguese, Spanish, Ukrainian or Russian. Hindi is new and has not been tried with real songs yet.
+- Report a problem: the toolbar icon opens a small window that saves the log of the current or the previous song as a file. The log holds no sound and no lyrics, and nothing is sent anywhere.
+- Space bar starts and stops listening while Voice scroll is selected. Listening stops by itself 10 seconds after the last line.
+
+### Good to know
+
+- Use a headset or a microphone close to your mouth, lower the volume of the video or backing track, and keep the guitar away from the microphone. Recognition is the weak point of any singing app: long held notes, a loud guitar or a quiet voice can make the recognizer return nothing, and then the line may be lost for a while.
+- Speech recognition is Chrome's own Web Speech API; in Chrome it is normally processed by Google's speech service.
+
 ## 0.7.0
 
 ### New

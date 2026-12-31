@@ -4,11 +4,15 @@
 
 Voice Scroll is a free Chrome extension (Manifest V3) that listens to you sing, works out which lyric line you're on, and smoothly scrolls the [Ultimate Guitar](https://tabs.ultimate-guitar.com/) or [Songsterr](https://www.songsterr.com/) chords page to keep that line in view.
 
-> Status: **v0.7.0**, pre-release. Chrome Web Store: [Voice Scroll for Guitar Tabs](https://chromewebstore.google.com/detail/voice-scroll-for-guitar-t/nmhpcnhibhdnkeflonjcnappcandneda).
+> Status: **v0.8.0**. Chrome Web Store: [Voice Scroll for Guitar Tabs](https://chromewebstore.google.com/detail/voice-scroll-for-guitar-t/nmhpcnhibhdnkeflonjcnappcandneda).
 
 ## Features
 
 - **Hands-free scrolling**: follows your singing instead of a fixed timer, so it keeps up when you slow down, speed up or pause.
+- **Keeps going when nothing is recognised**: a dashed line shows where the learned pace says you are, and the page follows it until a line is recognised again.
+- **Instrumental parts and solos**: the page holds with the chords in view, the highlight waits on the last line before the part, and it moves on when you sing again (or after at most eight lines at your pace). Parts named Intro, Solo, Interlude or Outro count too.
+- **Auto singing language** (default), or a language chosen by hand: English, French, German, Hindi, Italian, Polish, Portuguese, Spanish, Ukrainian, Russian. Hindi has not been tested with real songs yet.
+- **Report a problem**: the toolbar icon opens a window that saves the log of the current or previous song as a file (no sound, no lyrics, nothing sent).
 - **Lyric-aware tracking**: ignores chord lines and tab lines and matches only lyrics. It copes with words the speech recognizer misses in the middle of a line.
 - **Section labels understood**: `[Chorus]`, `[Verse 2]`, `Chorus x2`. A bare label such as `Chorus` jumps back to the earlier section with that name, so repeats are followed in the order they are actually sung.
 - **Moves forward in small, safe steps**: big jumps need a strong match confirmed twice, and a wrong jump can be undone for 8 seconds. A "lost" mode searches the whole song if it loses your place.
@@ -53,13 +57,16 @@ Tips:
 
 - Higher match confidence means fewer wrong jumps but slower pick-up. Lower it if the tracker feels hesitant.
 - Chords pages with clearly separated lyric lines work best.
+- Use a headset or a microphone close to your mouth, lower the volume of the video or backing track, and keep the guitar away from the microphone.
+- Long held notes, a loud guitar or a quiet voice can make the speech recognizer return nothing. Then the dashed line keeps going at your pace, and the highlight finds your line again when words come back.
 
 ## Permissions and privacy
 
-- **Extension permissions:** none. The manifest requests no `permissions` or host permissions. It only runs a content script on `tabs.ultimate-guitar.com` and `www.songsterr.com`.
+- **Extension permissions:** none. The manifest requests no `permissions` or host permissions. It only runs content scripts on `tabs.ultimate-guitar.com` and `www.songsterr.com`.
 - **Microphone:** used only while you have listening switched on. Chrome asks for your permission and shows its mic indicator.
 - **Speech recognition:** the extension uses Chrome's built-in Web Speech API. In Chrome this is typically processed by Google's speech service, so your audio is sent to Google under Chrome's own terms. Voice Scroll itself does not record, store or transmit audio or transcripts, and it has no servers or analytics.
-- **Stored data:** only your settings (language, confidence, spacing, scroll type on Songsterr, and which version's update notice you have seen), in the page's `localStorage`.
+- **Stored data:** only your settings (language, confidence, spacing, scroll type on Songsterr, and which version's update notice you have seen), in the page's `localStorage`. The problem report log of the current and previous song is kept in memory and the tab's `sessionStorage`; it is saved as a file only when you press the button in the toolbar window.
+- **Songsterr:** the extension asks songsterr.com (the site you are on) whether a song has a Chords view, to open it.
 - **Privacy policy:** https://justdamngood.github.io/voice-scroll/ (source in `docs/`).
 
 ## Development
@@ -68,10 +75,16 @@ Layout:
 
 ```
 voice-scroll/
-  manifest.json      MV3 manifest, one content script
+  manifest.json      MV3 manifest, two content scripts
   content.js         the whole extension (one IIFE)
+  songsterr-early.js Songsterr only, runs at document start: opens the Chords address of a song that has chords
+  popup.html, popup.js  the toolbar icon window: saves the log of the current or previous song, optional report email
   icons/             16, 32, 48, 128 px
 tests/
+  hold_gap_test.js, chorus_back_test.js, chorus_copy_test.js, partial_word_test.js, skip_verse_test.js
+                     Node tests of the matcher, holds and repeated lines (made-up lines)
+  page_replay.js, page_matrix.js, loose_replay.js, fuzz_replay.js, step_audit.js
+                     replay tools for saved problem logs (need puppeteer and your own saved logs)
   rep_test.js        Node repro scripts for repeated identical lines
   rep_test2.js
   missed_words_test.js   Node test: tracking when the recognizer misses words (made-up lines)
@@ -88,12 +101,16 @@ There is no test framework yet, only Node scripts:
 
 ```sh
 node tests/rep_test2.js ./voice-scroll/content.js
+for t in hold_gap chorus_back chorus_copy partial_word skip_verse; do node tests/${t}_test.js ./voice-scroll/content.js; done
 node tests/missed_words_test.js ./voice-scroll/content.js
 npm i jsdom && node tests/toolbar_modes_test.js ./voice-scroll/content.js
 ```
 
 ### Known issues
 
+- Recognition quality depends on the microphone, the voice and the music around it. Long held notes can make the recognizer return nothing for a while.
+- Hindi is available but has not been tested with real songs.
+- Instrumental parts that last longer than eight lines at your pace: the page moves on without you and may need a click on your line.
 - UG changes its page structure from time to time. Detection uses text and structure instead of CSS class names, but breakage is still possible.
 
 ### Packaging for the Web Store
