@@ -15,7 +15,7 @@
   label.opt input { margin-top: 2px; accent-color: var(--acc); }
   label.opt small { display: block; color: var(--muted); word-break: break-word; }
   .note { color: var(--muted); font-size: 12px; margin: 10px 0; }
-  button { border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 9999px; height: 30px; padding: 0 14px; font: inherit; cursor: pointer; margin-right: 6px; }
+  button { margin-bottom: 4px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); border-radius: 9999px; height: 30px; padding: 0 14px; font: inherit; cursor: pointer; margin-right: 6px; }
   button.main { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); font-weight: 600; }
   button:hover:not(:disabled) { background: var(--hover); }
   button.main:hover:not(:disabled) { filter: brightness(.95); background: var(--acc); }
@@ -30,8 +30,8 @@
   <div id="main" hidden>
     <label class="opt" id="o-cur"><input type="radio" name="w" value="cur"><span>This song<small id="t-cur"></small></span></label>
     <label class="opt" id="o-prev"><input type="radio" name="w" value="prev"><span>The song before<small id="t-prev"></small></span></label>
-    <p class="note">The log has no sound. It holds technical information from the voice recognition engine, including the words it recognized, the pace and the song link. It stays in this browser until you close Chrome, and is only shared if you send it.</p>
-    <button class="main" id="save">Save log</button>
+    <p class="note">The log has no sound. It holds technical information from the voice recognition engine, including the words it recognized, the pace and the song link. It stays in this browser until you close Chrome, and is only shared if you send it. Nothing is sent automatically: each button saves the log file, and the email or GitHub button then opens a draft for you to review. Attach the saved file yourself. A GitHub issue is public, so everyone can read the log you attach.</p>
+    <button class="main" id="save">Save log</button><button id="mail">Report by email</button><button id="gh">Report on GitHub</button>
     <div id="msg"></div>
   </div>
 <script src="popup.js"></script>

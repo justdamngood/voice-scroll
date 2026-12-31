@@ -2,7 +2,7 @@
 
 All notable changes to Voice Scroll for Guitar Tabs, newest version first.
 
-## 0.8.0 (2026-12-31)
+## 1.0.0 (2026-12-31)
 
 Voice Scroll listens while you sing and scrolls your chords page to the line you are on, so your hands stay on the guitar.
 
@@ -20,7 +20,7 @@ Every feature below works on both sites.
 - Solos, interludes and other instrumental parts: the page holds with the chords in view, the highlight waits on the last line before the part, and it moves on when you start singing again (or after at most eight lines at your own pace). A part named Intro, Solo, Interlude or Outro counts too.
 - Repeated choruses are followed in the order they are sung, and a wrong jump can be taken back. Click any lyric line to re-sync to it.
 - Picks the singing language by itself (Auto, the default). You can also choose English, French, German, Hindi, Italian, Polish, Portuguese, Spanish, Ukrainian or Russian. Hindi is new and has not been tried with real songs yet.
-- Report a problem: the toolbar icon opens a small window that saves the log of the current or the previous song as a file. The log holds no sound and no lyrics, and nothing is sent anywhere.
+- Report a problem: the toolbar icon opens a small window that saves the log of the current or the previous song as a file and can open an email draft or a new GitHub issue about it. The log holds no sound, only the words the recognition engine returned, the pace and the song link. Nothing is sent automatically: you attach the file yourself, and a GitHub issue is public.
 - Space bar starts and stops listening while Voice scroll is selected. Listening stops by itself 10 seconds after the last line.
 
 ### Good to know

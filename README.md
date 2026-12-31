@@ -4,7 +4,7 @@
 
 Voice Scroll is a free Chrome extension (Manifest V3) that listens to you sing, works out which lyric line you're on, and smoothly scrolls the [Ultimate Guitar](https://tabs.ultimate-guitar.com/) or [Songsterr](https://www.songsterr.com/) chords page to keep that line in view.
 
-> Status: **v0.8.0**. Chrome Web Store: [Voice Scroll for Guitar Tabs](https://chromewebstore.google.com/detail/voice-scroll-for-guitar-t/nmhpcnhibhdnkeflonjcnappcandneda).
+> Status: **v1.0.0**. Chrome Web Store: [Voice Scroll for Guitar Tabs](https://chromewebstore.google.com/detail/voice-scroll-for-guitar-t/nmhpcnhibhdnkeflonjcnappcandneda).
 
 ## Features
 
@@ -12,7 +12,7 @@ Voice Scroll is a free Chrome extension (Manifest V3) that listens to you sing, 
 - **Keeps going when nothing is recognised**: a dashed line shows where the learned pace says you are, and the page follows it until a line is recognised again.
 - **Instrumental parts and solos**: the page holds with the chords in view, the highlight waits on the last line before the part, and it moves on when you sing again (or after at most eight lines at your pace). Parts named Intro, Solo, Interlude or Outro count too.
 - **Auto singing language** (default), or a language chosen by hand: English, French, German, Hindi, Italian, Polish, Portuguese, Spanish, Ukrainian, Russian. Hindi has not been tested with real songs yet.
-- **Report a problem**: the toolbar icon opens a window that saves the log of the current or previous song as a file (no sound, no lyrics, nothing sent).
+- **Report a problem**: the toolbar icon opens a window that saves the log of the current or previous song as a file (no sound), and can open an email draft or a new GitHub issue about it. Nothing is sent automatically: attach the saved file yourself. A GitHub issue is public, and the log holds the recognized words and the song link. Contact: justdamngood@gmail.com or GitHub issues.
 - **Lyric-aware tracking**: ignores chord lines and tab lines and matches only lyrics. It copes with words the speech recognizer misses in the middle of a line.
 - **Section labels understood**: `[Chorus]`, `[Verse 2]`, `Chorus x2`. A bare label such as `Chorus` jumps back to the earlier section with that name, so repeats are followed in the order they are actually sung.
 - **Moves forward in small, safe steps**: big jumps need a strong match confirmed twice, and a wrong jump can be undone for 8 seconds. A "lost" mode searches the whole song if it loses your place.
@@ -78,7 +78,7 @@ voice-scroll/
   manifest.json      MV3 manifest, two content scripts
   content.js         the whole extension (one IIFE)
   songsterr-early.js Songsterr only, runs at document start: opens the Chords address of a song that has chords
-  popup.html, popup.js  the toolbar icon window: saves the log of the current or previous song, optional report email
+  popup.html, popup.js  the toolbar icon window: saves the log of the current or previous song, opens an email draft or a GitHub issue page
   icons/             16, 32, 48, 128 px
 tests/
   hold_gap_test.js, chorus_back_test.js, chorus_copy_test.js, partial_word_test.js, skip_verse_test.js
